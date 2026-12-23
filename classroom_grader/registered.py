@@ -10,7 +10,7 @@ from functools import cache
 from pathlib import Path
 
 from classroom_grader import GraderError
-from classroom_grader.roster import read_csv
+from classroom_grader.roster import cell_text, read_csv
 from classroom_grader.sheet import column_numbers, open_workbook
 
 # Header names, case ignored: the grading spreadsheet's, English, and Sisu's Finnish.
@@ -39,14 +39,30 @@ def read_registered(path: Path) -> list[Registered]:
     The first row, of the first sheet in a workbook, names the columns. Rows
     without both names, or with control characters, are left out.
     """
+    rows, where = read_table(path)
+    last, first = person_columns(column_numbers(rows[0] if rows else ()), where)
+    return [person for row in rows[1:] if (person := person_in_row(row, last, first))]
+
+
+def read_table(path: Path) -> tuple[Sequence[Sequence[object]], str]:
+    """Return the rows of ``path``, a CSV file or an Excel workbook's first sheet.
+
+    Also return where the first row is, such as "x.csv: the first row", for
+    messages about its column names.
+    """
     if path.suffix.casefold() in CSV_SUFFIXES:
-        rows: Sequence[Sequence[object]] = read_csv(path).rows
-        where = f"{path}: the first row"
-    else:
-        sheet = open_workbook(path).worksheets[0]
-        rows = list(sheet.iter_rows(values_only=True))
-        where = f"{path}: the first row of the first sheet, {sheet.title},"
-    header = column_numbers(rows[0] if rows else ())
+        return read_csv(path).rows, f"{path}: the first row"
+    sheet = open_workbook(path).worksheets[0]
+    where = f"{path}: the first row of the first sheet, {sheet.title},"
+    return list(sheet.iter_rows(values_only=True)), where
+
+
+def person_columns(header: Mapping[str, int], where: str) -> tuple[int, int]:
+    """Return the numbers of the last and first name columns in ``header``.
+
+    ``header`` gives the column numbers by casefolded name, and ``where``
+    names the row for the error when one of the columns is missing.
+    """
     last = next((header[h] for h in LAST_NAME_HEADERS if h in header), None)
     first = next((header[h] for h in FIRST_NAME_HEADERS if h in header), None)
     if last is None or first is None:
@@ -54,15 +70,22 @@ def read_registered(path: Path) -> list[Registered]:
             f"{where} needs a last name column ({', '.join(LAST_NAME_HEADERS)}) "
             f"and a first name column ({', '.join(FIRST_NAME_HEADERS)})"
         )
-    people = []
-    for row in rows[1:]:
-        raw = [str(row[c - 1] or "") if c <= len(row) else "" for c in (last, first)]
-        if any(unicodedata.category(char) == "Cc" for char in "".join(raw)):
-            continue  # tabs, line breaks and other control characters
-        last_name, first_name = (" ".join(value.split()) for value in raw)
-        if last_name and first_name and f"{last_name}{first_name}".isprintable():
-            people.append(Registered(last_name, first_name))
-    return people
+    return last, first
+
+
+def person_in_row(row: Sequence[object], last: int, first: int) -> Registered | None:
+    """Return the person named in the ``last`` and ``first`` columns of ``row``.
+
+    The columns count from 1. None when a name is missing or has control
+    characters.
+    """
+    raw = [cell_text(row, column - 1) for column in (last, first)]
+    if any(unicodedata.category(char) == "Cc" for char in "".join(raw)):
+        return None  # tabs, line breaks and other control characters
+    last_name, first_name = (" ".join(value.split()) for value in raw)
+    if last_name and first_name and f"{last_name}{first_name}".isprintable():
+        return Registered(last_name, first_name)
+    return None
 
 
 def unlisted(

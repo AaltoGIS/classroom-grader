@@ -249,4 +249,11 @@ def _delimiter(text: str) -> str:
 
 def _cell(row: list[str], index: int | None) -> str:
     """Return the stripped cell at ``index``, or "" when the row is shorter."""
-    return row[index].strip() if index is not None and index < len(row) else ""
+    return cell_text(row, index).strip()
+
+
+def cell_text(row: Sequence[object], index: int | None) -> str:
+    """Return the cell at ``index`` as text; "" when empty or the row is shorter."""
+    if index is None or index >= len(row) or row[index] is None:
+        return ""
+    return str(row[index])
