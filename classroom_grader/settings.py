@@ -350,6 +350,14 @@ def _assignments(
                 'such as { "Problem 1" = 8 }'
             )
             points = {}
+        elif len({"".join(problem.split()).casefold() for problem in points}) < len(
+            points
+        ):
+            problems.append(
+                f"{label}.points: each problem needs a name that differs from the "
+                "others in more than spaces and capital letters"
+            )
+            points = {}
         comment = _string(entry, "comment", problems, f"{label}.")
         assignments[name] = Assignment(
             name, kind, repo_prefix, source_repo, deadline, points, comment

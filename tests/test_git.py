@@ -1,3 +1,4 @@
+import base64
 import http.server
 import json
 import os
@@ -10,6 +11,8 @@ import pytest
 from classroom_grader import GraderError
 from classroom_grader.git import TOKEN_VARIABLES, git_command
 from classroom_grader.github import (
+    GitHubError,
+    file_text,
     github_token,
     is_repo_url,
     parse_repo_url,
@@ -145,6 +148,27 @@ def test_api_errors_are_reported(api, monkeypatch):
     monkeypatch.setattr("classroom_grader.github.GH_TOKEN_COMMAND", no_cli)
     with pytest.raises(GraderError, match="GitHub answered 404"):
         team_names("Nobody", "final-assignment")
+
+
+def test_file_text_reads_a_file_or_says_why_not(api):
+    pages, requests = api
+    content = base64.b64encode(b"Points: 7\n").decode()
+    pages["/repos/o/r/contents/my%20notes.md"] = (
+        200,
+        {"type": "file", "encoding": "base64", "content": content},
+        None,
+    )
+    pages["/repos/o/r"] = (200, {"name": "r"}, None)
+    large = {"type": "file", "encoding": "none", "content": ""}
+    pages["/repos/o/r/contents/big.md"] = (200, large, None)
+    assert file_text("o", "r", "my notes.md", "secret-token") == "Points: 7\n"
+    assert file_text("o", "r", "README.md", None) is None
+    with pytest.raises(GitHubError) as error:
+        file_text("o", "gone", "README.md", None)
+    assert error.value.status == 404
+    with pytest.raises(GraderError, match="no readable big.md for o/r"):
+        file_text("o", "r", "big.md", None)
+    assert requests[0] == ("/repos/o/r/contents/my%20notes.md", "Bearer secret-token")
 
 
 @pytest.mark.parametrize(

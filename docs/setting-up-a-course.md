@@ -143,6 +143,10 @@ assistants get the changes with `git pull`.
 4. Tell the assistants that they can start. They follow
    [A grading round](../README.md#a-grading-round).
 
+5. Once the assistants have pushed their feedback, collect the points from the
+   students' READMEs into a spreadsheet with `grader points` (see
+   [Collecting the points from the READMEs](#collecting-the-points-from-the-readmes)).
+
 ## Check the settings against GitHub
 
 Each year, once students have accepted the first assignment, check that
@@ -410,6 +414,58 @@ roster's `grader` column, adding the column if it is missing, so that
 roster afterwards. If the roster names graders already, `--assistant` is
 refused; a student who joins later is added to the spreadsheet and the roster
 by hand.
+
+## Collecting the points from the READMEs
+
+`grader points` reads the points that the assistants wrote into the grading
+templates of the students' READMEs on GitHub, and writes them into a new
+spreadsheet. In the course folder:
+
+```
+grader points --output points-2026-12-01.xlsx
+```
+
+It reads every assignment that has `points` in `grader.toml`. To read only
+some, name them, as in `grader points Exercise-1 --output points-1.xlsx`;
+`--grader` and `--student` select students as in the other commands. The
+spreadsheet must not exist yet.
+
+The READMEs are read on GitHub, so no clones are needed, and only pushed
+feedback counts: what the students see. `grader points` uses the GitHub CLI
+login of the README's [GitHub access](../README.md#github-access) steps, or a
+token in `GH_TOKEN`.
+
+The spreadsheet has these sheets:
+
+- `Totals` has a row per student in roster order, the assistant under
+  `Examiner`, each assignment's total, and under `Check` the assignments that
+  need a look. Without `--grader` and `--student`, and without `grader` in
+  `grader.toml`, its rows are in the order of the grading spreadsheet as
+  `grader grading-sheet` wrote it, so an assignment's column can be copied into
+  the exercise's column there.
+- Each assignment has a sheet with every problem's points, the total, and
+  under `Check` what needs a look:
+  - `not filled: Problem 2, total`: these lines are still as the template
+    wrote them;
+  - `not found: Problem 3`: no line of the template is Problem 3's line with
+    points written into it, for example because the line was changed;
+  - `Problem 1: 9 is more than 8` and `Problem 2: 'x' is not a number`;
+  - `total 19 is not the sum 18`;
+  - `no grading`: the README has no grading template, or `no README.md`: the
+    repository has no README;
+  - `no repo`: the student has not accepted the assignment, or you cannot see
+    the repository.
+
+  A group assignment's sheet has a row per team, and `Totals` leaves it out.
+
+The points come from the last grading template in the README: the number
+written into each problem's line and the total line, such as `7` in
+`- Problem 1: 7/8 points`. Apart from spaces and capital letters, the rest of
+the line must stay as the template wrote it. `7,5` counts as 7.5. In a layout
+of your own, put something other than a space between `{name}` and the place
+for the points, as the `:` in the default layout. The total is
+the one written in the README; while that line is empty and every problem has
+points, it is their sum.
 
 ## A trial run
 

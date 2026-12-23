@@ -1,8 +1,10 @@
 """``grader template``: add the grading template to the end of the students' READMEs."""
 
 import argparse
+import os
 import re
-from dataclasses import dataclass
+from collections.abc import Iterable
+from dataclasses import dataclass, field
 from decimal import Decimal
 from functools import partial
 from pathlib import Path
@@ -29,6 +31,8 @@ STATES = ("added", "created", "already there", "not fetched", "refused", "failed
 # States listed by student under the counts.
 _LISTED = ("not fetched", "refused", "failed")
 _PLACEHOLDER = re.compile(r"\{(\w+)\}")
+# Points written by hand; a comma may stand for the decimal point.
+_POINTS = re.compile(r"\d+(?:[.,]\d+)?")
 
 
 @dataclass(frozen=True)
@@ -40,6 +44,47 @@ class TemplateResult:
     detail: str = ""
 
 
+@dataclass(frozen=True)
+class TemplatePoints:
+    """The points written into a grading template, and what needs a look there.
+
+    ``problems`` gives each problem's points, None when it has none. ``total``
+    is the total written, else the sum when every problem has points.
+    """
+
+    problems: dict[str, Decimal | None]
+    total: Decimal | None
+    notes: tuple[str, ...]
+
+
+@dataclass
+class _PointsReader:
+    """The lines of a template that are not filled or not found, and other notes."""
+
+    unfilled: list[str] = field(default_factory=list)
+    missing: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+
+    def points(
+        self, label: str, written: str | None, maximum: Decimal | None
+    ) -> Decimal | None:
+        """Return the points ``written`` on ``label``'s line; note what is wrong."""
+        if written is None:
+            self.missing.append(label)
+        elif not written:
+            self.unfilled.append(label)
+        elif not _POINTS.fullmatch(written):
+            self.notes.append(f"{label}: {written!r} is not a number")
+        else:
+            value = Decimal(written.replace(",", "."))
+            if maximum is not None and value > maximum:
+                self.notes.append(
+                    f"{label}: {_number(value)} is more than {_number(maximum)}"
+                )
+            return value
+        return None
+
+
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     """Add the ``grader template`` arguments."""
     add_repo_options(parser)
@@ -48,13 +93,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 def run(args: argparse.Namespace) -> int:
     """Add the template to every selected student's README; 1 if any failed."""
     settings, selection = open_assignments(args)
-    if missing := [
-        assignment.name for assignment, _ in selection if not assignment.points
-    ]:
-        raise GraderError(
-            f"no points in grader.toml for {', '.join(missing)}; add them to the "
-            'assignment\'s table, such as points = { "Problem 1" = 8 }'
-        )
+    refuse_without_points(assignment for assignment, _ in selection)
     failed = False
     for assignment, names in selection:
         add_one = partial(add_template, settings, assignment)
@@ -62,6 +101,17 @@ def run(args: argparse.Namespace) -> int:
         print(template_report(assignment, results))
         failed = failed or any(r.state in ("refused", "failed") for r in results)
     return 1 if failed else 0
+
+
+def refuse_without_points(assignments: Iterable[Assignment]) -> None:
+    """Raise ``GraderError`` naming the assignments without points in grader.toml."""
+    if missing := [
+        assignment.name for assignment in assignments if not assignment.points
+    ]:
+        raise GraderError(
+            f"no points in grader.toml for {', '.join(missing)}; add them to the "
+            'assignment\'s table, such as points = { "Problem 1" = 8 }'
+        )
 
 
 def add_template(
@@ -153,15 +203,103 @@ def unfilled_points(
         for name, points in assignment.points.items()
         if _problem_line(layout, name, points).strip() in present
     ]
-    values = _template_values(layout, assignment, "")
-    totals = {
-        _fill(line, values).strip()
-        for line in layout.text.splitlines()
-        if "{total}" in line
-    }
-    if totals & present:
+    if {line.strip() for line in _total_lines(layout, assignment)} & present:
         missing.append("total")
     return missing
+
+
+def read_points(
+    settings: Settings, assignment: Assignment, text: str
+) -> TemplatePoints | None:
+    """Return the points written into the last grading template in ``text``.
+
+    None when ``text`` has no line equal to the template's heading. A problem's
+    line is its template line with the points written in at one place after
+    the problem's name; spaces and case do not count, and a comma may stand
+    for the decimal point. A line still as the template wrote it is not filled.
+    """
+    layout = settings.grading_template
+    lines = text.splitlines()
+    heading = template_heading(layout.text)
+    starts = [number for number, line in enumerate(lines) if line.strip() == heading]
+    if not starts:
+        return None
+    section = lines[starts[-1] + 1 :]
+    reader = _PointsReader()
+    problems = {
+        name: reader.points(
+            name,
+            _written_into(
+                section,
+                [_problem_line(layout, name, points)],
+                _name_end(layout, name, points),
+            ),
+            _decimal(points),
+        )
+        for name, points in assignment.points.items()
+    }
+    total = None
+    if total_lines := _total_lines(layout, assignment):
+        total = reader.points("total", _written_into(section, total_lines, 0), None)
+    notes = [
+        f"{what}: {', '.join(labels)}"
+        for what, labels in (
+            ("not filled", reader.unfilled),
+            ("not found", reader.missing),
+        )
+        if labels
+    ]
+    notes += reader.notes
+    given = list(problems.values())
+    if None not in given:
+        added = sum(given, Decimal(0))
+        if total is None:
+            total = added
+        elif total != added:
+            notes.append(f"total {_number(total)} is not the sum {_number(added)}")
+    return TemplatePoints(problems, total, tuple(notes))
+
+
+def _written_into(section: list[str], lines: list[str], after: int) -> str | None:
+    """Return what is written into one of the template ``lines`` in ``section``.
+
+    A line of ``section`` has it when it is a template line with something
+    written in at one place past its first ``after`` characters; the first such
+    line counts. "" when lines are only still as the template wrote them, None
+    when no line is either. Spaces and case do not count, also not in ``after``.
+    """
+    templates = [_squeeze(line) for line in lines]
+    unfilled = False
+    for text in map(_squeeze, section):
+        for template in templates:
+            start = len(os.path.commonprefix([text, template]))
+            rest = template[start:]
+            end = len(os.path.commonprefix([text[start:][::-1], rest[::-1]]))
+            stop = len(text) - end
+            if text == template:
+                unfilled = True
+            elif start > after and end == len(rest):
+                return text[start:stop]
+    return "" if unfilled else None
+
+
+def _name_end(layout: GradingTemplate, name: str, points: int | float) -> int:
+    """Return where ``name`` ends in its problem line, counted without spaces."""
+    head = layout.problem[: layout.problem.index("{name}")]
+    return len(_squeeze(_fill(head, {"points": _number(points)}) + name))
+
+
+def _squeeze(text: str) -> str:
+    """Return ``text`` without spaces, in a case that compares in any case."""
+    return "".join(text.split()).casefold()
+
+
+def _total_lines(layout: GradingTemplate, assignment: Assignment) -> list[str]:
+    """Return the template's lines with the total, filled in as written."""
+    values = _template_values(layout, assignment, "")
+    return [
+        _fill(line, values) for line in layout.text.splitlines() if "{total}" in line
+    ]
 
 
 def template_text(
@@ -214,7 +352,7 @@ def _number(value: int | float | Decimal) -> str:
     """Return points as written by hand: ``8``, ``7.5``, never rounded."""
     number = _decimal(value) if not isinstance(value, Decimal) else value
     if number == number.to_integral_value():
-        return str(int(number))
+        return format(number.to_integral_value(), "f")
     return format(number.normalize(), "f")
 
 
