@@ -147,6 +147,10 @@ assistants get the changes with `git pull`.
    students' READMEs into a grading spreadsheet with `grader points` (see
    [Collecting the points from the READMEs](#collecting-the-points-from-the-readmes)).
 
+6. Once a quiz has closed, export its results and copy its points into the
+   grading spreadsheet with `grader quizzes` (see
+   [The quiz points](#the-quiz-points)).
+
 ## Check the settings against GitHub
 
 Each year, once students have accepted the first assignment, check that
@@ -572,6 +576,49 @@ written into each problem's line and the total line, such as `7` in
 the line must stay as the template wrote it. `7,5` counts as 7.5. In a layout
 of your own, put something other than a space between `{name}` and the place
 for the points, as the `:` in the default layout.
+
+## The quiz points
+
+`grader quizzes` copies the points of quizzes, such as those in MyCourses, into
+the quiz columns of a grading spreadsheet. Export each quiz's results as a CSV
+file or an Excel workbook with a row per attempt, and name each quiz's column
+and file:
+
+```
+grader quizzes grading-2026-names.xlsx --quiz Quiz1=quiz-1.csv --quiz Quiz2=quiz-2.csv --output grading-2026-quizzes.xlsx
+```
+
+The columns are those of `quizzes` in `[grading_sheet]`. The spreadsheet stays
+as it is, and the copy must not exist yet. Run it in the course folder, or pass
+`--course`.
+
+The first row of an export names its columns. `grader quizzes` reads the last
+and first name (`Last name` and `First name`, or any name that the registration
+list may use), the grade (`Grade/50.0` or `Grade`), and, when the export has
+them, `Status` and `Email address`. An attempt counts when its status is
+`Finished` and it has a grade; a comma may stand for the decimal point. Of a
+student's attempts, the highest grade counts. Rows without both names, such as
+the overall average, are left out.
+
+The exports have no GitHub usernames, so the students are found by the names
+in the spreadsheet, which `grader names` fills in. A quiz taker is a student of
+the spreadsheet when, in one of the two names, the other's last name stands
+next to one of its first names, accents and case ignored: `De Vries, Carol Ann`
+finds `Carol Ann De Vries`, and `Holm, Hank` finds `Hank Olavi Holm`. A grade is
+written only when the quiz taker fits one student and no other quiz taker fits
+that student. For each quiz, `grader quizzes` lists:
+
+- the points that replaced other points in the spreadsheet;
+- the students without points from the quiz;
+- the unclear students, with the quiz takers that fit them;
+- the quiz takers not found in the spreadsheet, with their grade, to fill in
+  by hand;
+- quiz takers of the same name with different email addresses, which are not
+  filled in;
+- the quiz takers without a finished attempt with a grade.
+
+The students without both a last and a first name in the spreadsheet are
+listed once and not looked for.
 
 ## A trial run
 

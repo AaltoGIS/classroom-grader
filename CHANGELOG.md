@@ -59,6 +59,11 @@ AaltoGIS/gradertools.
   problem's points. The totals are formulas: a sheet's `Total` sums its
   problems, and the exercise columns take each student's `Total`, so points
   corrected by hand count everywhere.
+- `grader quizzes` copies the grades of quiz exports, such as MyCourses' CSV
+  files, into the quiz columns of a grading spreadsheet. The quiz takers are
+  found by the students' names in the spreadsheet; each student's highest
+  finished attempt counts, and the quiz takers and students that could not be
+  matched are listed.
 - One grading environment for Introduction to Spatial Data Analysis and
   Sustainability GIS, a guide for course assistants in the README, a guide
   for teachers on setting up a course, and a checklist for a trial run before

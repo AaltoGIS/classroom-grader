@@ -148,7 +148,7 @@ def run(args: argparse.Namespace) -> int:
     check_new_path(args.output)
     workbook = open_workbook(args.spreadsheet)
     sheet = workbook.worksheets[0]
-    columns = _name_columns(sheet, args.spreadsheet)
+    columns = sheet_name_columns(sheet, args.spreadsheet)
     settings = None if args.no_github and args.no_files else course_settings(args)
     github = None if args.no_github else _github_setup(args, settings)
     files = None if args.no_files else _files_setup(args, settings)
@@ -514,7 +514,7 @@ def _individual_assignments(
     return assignments
 
 
-def _name_columns(sheet: Worksheet, path: Path) -> tuple[int, int, int]:
+def sheet_name_columns(sheet: Worksheet, path: Path) -> tuple[int, int, int]:
     """Return the numbers of the user, Lastname and Firstname columns of ``sheet``."""
     header = header_columns(sheet)
     if missing := [name for name in NAME_COLUMNS if name.casefold() not in header]:
