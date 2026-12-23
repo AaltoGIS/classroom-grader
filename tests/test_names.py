@@ -1,9 +1,11 @@
+import sys
 import zipfile
 
 import pytest
 from openpyxl import Workbook, load_workbook
 
 from classroom_grader import cli
+from classroom_grader.github import API_URL, GitHubError
 
 CHAT = """\
 emma.virta  [10:03 AM]
@@ -22,6 +24,15 @@ Gina\x1b[2J Green, gina
 erin  [4:42 PM]
 =Erin Example, erin
 """
+SETTINGS = """\
+organization = "IntroSDA-2026"
+roster = "student_info.csv"
+
+[assignments.Exercise-1]
+
+[assignments.Exercise-6]
+type = "group"
+"""
 
 
 @pytest.fixture
@@ -38,6 +49,65 @@ def spreadsheet(tmp_path):
     workbook.save(path)
     (tmp_path / "chat.md").write_text(CHAT, encoding="utf-8")
     return path
+
+
+@pytest.fixture
+def github_course(course, spreadsheet, monkeypatch):
+    """The spreadsheet with more students, whose names GitHub gives.
+
+    Returns the spreadsheet and a list of the GitHub API addresses asked for.
+    Dora's names are filled in; Gina's commits include a grader's and one
+    that GitHub does not link to an account; the last user cannot be a GitHub
+    username.
+    """
+    (course / "grader.toml").write_text(SETTINGS, encoding="utf-8")
+    monkeypatch.chdir(course)
+    monkeypatch.setenv("GH_TOKEN", "test-token")
+    workbook = load_workbook(spreadsheet)
+    for user, last, first in [
+        ("dora", "Doe", "Dora"),
+        ("hank", None, None),
+        ("ivy", None, None),
+        ("jack", None, None),
+        ("kim/../users/kim", None, None),
+    ]:
+        workbook.active.append([user, last, first, "Emma"])
+    workbook.save(spreadsheet)
+    commits = {
+        "exercise-1-gina": [
+            ("gina", "Gina G"),
+            ("emma-grader", "Emma Virta"),
+            (None, "Gina Old"),
+            ("gina", "Gina Green"),
+            ("GINA", "Gina  Green"),
+        ],
+        "exercise-1-ivy": 409,  # an empty repository
+        "exercise-1-jack": 403,
+    }
+    profiles = {"hank": "Hank Holm", "ivy": "ivy"}
+    reads = []
+
+    def get_json(url, token):
+        reads.append(url)
+        assert token == "test-token"
+        if url.startswith(f"{API_URL}/users/"):
+            user = url.removeprefix(f"{API_URL}/users/")
+            if user not in profiles:
+                raise GitHubError("GitHub answered 404 Not Found", 404)
+            return {"login": user, "name": profiles[user]}, None
+        repo = url.removeprefix(f"{API_URL}/repos/IntroSDA-2026/").partition("/")[0]
+        user = repo.removeprefix("exercise-1-")
+        assert url.endswith(f"/commits?author={user}&per_page=100")
+        answer = commits.get(repo, 404)
+        if isinstance(answer, int):
+            raise GitHubError(f"GitHub answered {answer} for {repo}", answer)
+        return [
+            {"author": login and {"login": login}, "commit": {"author": {"name": n}}}
+            for login, n in answer
+        ], None
+
+    monkeypatch.setattr("classroom_grader.github.get_json", get_json)
+    return spreadsheet, reads
 
 
 def test_names_from_the_chat_go_into_a_copy(spreadsheet, capsys):
@@ -70,6 +140,54 @@ def test_names_from_the_chat_go_into_a_copy(spreadsheet, capsys):
     assert load_workbook(spreadsheet)["Grading"]["B2"].value is None
 
 
+def test_github_fills_in_the_names_still_missing(github_course, capsys):
+    spreadsheet, reads = github_course
+    output = spreadsheet.parent / "named.xlsx"
+    chat = spreadsheet.parent / "chat.md"
+    args = [
+        *("names", str(spreadsheet), "--chat", str(chat)),
+        *("--github", "exercise-1", "--output", str(output)),
+    ]
+    assert cli.main(args) == 1
+    assert capsys.readouterr().out == (
+        "Grading: filled in the names of 6 of 11 students\n"
+        "No name in the chat or on GitHub:\n"
+        "  ivy\n"
+        "  jack\n"
+        "  kim/../users/kim\n"
+        "Kept the names already in the spreadsheet:\n"
+        "  bob: Bergmann, Bob (the chat: Bob Bergman)\n"
+        "Three or more words; check Firstname / Lastname:\n"
+        "  carol-1: Carol Ann De / Vries\n"
+        "A name with a username that is not in the spreadsheet:\n"
+        "  Dave Dent, dave-typo\n"
+        "Names from GitHub; check them:\n"
+        "  gina: Gina Green (their commits)\n"
+        "  hank: Hank Holm (their GitHub profile)\n"
+        "Could not read GitHub:\n"
+        "  jack: GitHub answered 403 for exercise-1-jack\n"
+        "  kim/../users/kim: not a GitHub username; not looked up\n"
+        f"Wrote {output}\n"
+    )
+    commits = f"{API_URL}/repos/IntroSDA-2026/exercise-1-{{0}}/commits?author={{0}}"
+    assert sorted(reads) == sorted(
+        [
+            f"{commits.format(user)}&per_page=100"
+            for user in ("gina", "hank", "ivy", "jack")
+        ]
+        + [f"{API_URL}/users/{user}" for user in ("hank", "ivy")]
+    )
+    sheet = load_workbook(output)["Grading"]
+    assert [list(row[:3]) for row in sheet.iter_rows(min_row=7, values_only=True)] == [
+        ["gina", "Green", "Gina"],
+        ["dora", "Doe", "Dora"],
+        ["hank", "Holm", "Hank"],
+        ["ivy", None, None],
+        ["jack", None, None],
+        ["kim/../users/kim", None, None],
+    ]
+
+
 @pytest.mark.parametrize(
     ("change", "message"),
     [
@@ -77,12 +195,26 @@ def test_names_from_the_chat_go_into_a_copy(spreadsheet, capsys):
         ("no Firstname", "has no column Firstname in its first row"),
         ("not a workbook", "is not an Excel workbook"),
         ("macro workbook", "is not an Excel workbook (.xlsx)"),
+        ("no source", "grader names needs --chat, --github or both"),
+        ("group assignment", "Exercise-6 is a group assignment"),
+        ("no GitHub login", "grader names --github reads commits through the GitHub"),
     ],
 )
-def test_names_are_refused(spreadsheet, capsys, change, message):
+def test_names_are_refused(github_course, monkeypatch, capsys, change, message):
+    spreadsheet, reads = github_course
     output = spreadsheet.parent / "named.xlsx"
-    chat = spreadsheet.parent / "chat.md"
-    if change == "output exists":
+    sources = ["--chat", str(spreadsheet.parent / "chat.md")]
+    if change == "no source":
+        sources = []
+    elif change == "group assignment":
+        sources += ["--github", "Exercise-6"]
+    elif change == "no GitHub login":
+        sources = ["--github", "Exercise-1"]
+        monkeypatch.delenv("GH_TOKEN")
+        monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+        no_cli = [sys.executable, "-c", "raise SystemExit(1)"]
+        monkeypatch.setattr("classroom_grader.github.GH_TOKEN_COMMAND", no_cli)
+    elif change == "output exists":
         output.write_bytes(b"")
     elif change == "no Firstname":
         workbook = load_workbook(spreadsheet)
@@ -93,7 +225,8 @@ def test_names_are_refused(spreadsheet, capsys, change, message):
     else:
         with zipfile.ZipFile(spreadsheet, "w") as archive:
             archive.writestr("notes.txt", "not a workbook")
-    args = ["names", str(spreadsheet), "--chat", str(chat), "--output", str(output)]
+    args = ["names", str(spreadsheet), *sources, "--output", str(output)]
     assert cli.main(args) == 1
     assert message in capsys.readouterr().err
     assert change == "output exists" or not output.exists()
+    assert reads == []

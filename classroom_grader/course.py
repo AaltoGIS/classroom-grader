@@ -58,6 +58,11 @@ def add_repo_options(
         + (f" (default: {default_assignments})" if default_assignments else ""),
     )
     add_course_options(parser)
+    add_jobs_option(parser)
+
+
+def add_jobs_option(parser: argparse.ArgumentParser) -> None:
+    """Add ``--jobs``, the number of repositories handled at the same time."""
     parser.add_argument(
         "--jobs",
         type=_positive_int,

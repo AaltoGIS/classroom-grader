@@ -41,6 +41,9 @@ AaltoGIS/gradertools.
 - `grader names` fills in the students' first and last names in a copy of a
   grading spreadsheet from a chat in which they gave their names and GitHub
   usernames, and lists the students without a name and the names to check.
+  With `--github`, the names still missing come from the author names of the
+  students' own commits in an assignment's repositories, else from their
+  GitHub profiles; each such name is listed for checking.
 - `grader points` collects the points of the filled-in grading templates from
   the students' READMEs on GitHub into a new grading spreadsheet: each
   assignment's totals in its exercise column, what needs a look under

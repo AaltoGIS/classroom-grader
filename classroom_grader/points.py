@@ -21,7 +21,7 @@ from classroom_grader.course import (
     select_assignments,
     select_owners,
 )
-from classroom_grader.github import GitHubError, file_text, github_token
+from classroom_grader.github import GitHubError, file_text, require_token
 from classroom_grader.repo import repo_name
 from classroom_grader.roster import Student
 from classroom_grader.settings import (
@@ -94,12 +94,7 @@ def run(args: argparse.Namespace) -> int:
             "no assignment in grader.toml has points; add them to the "
             'assignments\' tables, such as points = { "Problem 1" = 8 }'
         )
-    token = github_token()
-    if token is None:
-        raise GraderError(
-            "grader points reads the READMEs through the GitHub API, which needs "
-            "a GitHub login: run gh auth login, or set GH_TOKEN"
-        )
+    token = require_token("grader points reads the READMEs")
     roster = load_roster(settings.roster, settings.username_column)
     args.assignments = [a.name for a in assignments if a.points]
     owners = {a.name: names for a, names in select_owners(settings, roster, args)}
