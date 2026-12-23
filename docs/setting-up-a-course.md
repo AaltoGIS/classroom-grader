@@ -540,19 +540,24 @@ The spreadsheet has these sheets:
   `Ex2`, and so on. `grader points` prints each assignment with its column,
   such as `Exercise-1 (Ex1)`, and refuses to run when there are more
   individual assignments than exercise columns. A student's total for the
-  assignment is in its column, and under `Comments / Requires Checking?` is
-  what needs a look, such as `Exercise-1: no repo`. Students left out by
-  `--grader` or `--student` have empty cells. The rows are those of the grading
-  spreadsheet that `grader grading-sheet` wrote from the same roster, so the
-  exercise columns can be copied into it as one block.
-- Each assignment read has a sheet with every problem's points, the total, and
-  under `Check` what needs a look:
+  assignment is in its column, taken by username from the `Total` of the
+  assignment's sheet, so points that you correct there count here too. Under
+  `Comments / Requires Checking?` is what needs a look, such as `Exercise-1: no
+  repo`. Students left out by `--grader` or `--student` have empty cells. The
+  rows are those of the grading spreadsheet that `grader grading-sheet` wrote
+  from the same roster, so the exercise columns can be copied into it as one
+  block; paste them as values, because the cells refer to the assignment
+  sheets.
+- Each assignment read has a sheet with every problem's points, a `Total` that
+  sums them once every problem has points, and under `Check` what needs a
+  look:
   - `not filled: Problem 2, total`: these lines are still as the template
     wrote them;
   - `not found: Problem 3`: no line of the template is Problem 3's line with
     points written into it, for example because the line was changed;
   - `Problem 1: 9 is more than 8` and `Problem 2: 'x' is not a number`;
-  - `total 19 is not the sum 18`;
+  - `total 19 is not the sum 18`, or `total 18 without the points of every
+    problem`: the total written in the README, which `Total` does not show;
   - `no grading`: the README has no grading template, or `no README.md`: the
     repository has no README;
   - `no repo`: the student has not accepted the assignment, or you cannot see
@@ -566,9 +571,7 @@ written into each problem's line and the total line, such as `7` in
 `- Problem 1: 7/8 points`. Apart from spaces and capital letters, the rest of
 the line must stay as the template wrote it. `7,5` counts as 7.5. In a layout
 of your own, put something other than a space between `{name}` and the place
-for the points, as the `:` in the default layout. The total is
-the one written in the README; while that line is empty and every problem has
-points, it is their sum.
+for the points, as the `:` in the default layout.
 
 ## A trial run
 

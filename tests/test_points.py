@@ -96,6 +96,13 @@ def rows(sheet):
     return [list(row) for row in sheet.iter_rows(values_only=True)]
 
 
+def total_of(title, column, row):
+    """Return the grading sheet's formula for a Total in sheet ``title``."""
+    totals, users = (f"'{title}'!${c}$2:${c}$1048576" for c in (column, "A"))
+    found = f"INDEX({totals},MATCH($A{row},{users},0))"
+    return f'=IFERROR(IF({found}="","",{found}),"")'
+
+
 def test_points_go_into_the_grading_sheet_and_a_sheet_per_assignment(
     points_course, capsys
 ):
@@ -135,13 +142,21 @@ def test_points_go_into_the_grading_sheet_and_a_sheet_per_assignment(
             "Ex3",
             "Exercises Total",
         ],
-        ["alice", "Emma", None, 19, 4, None, "=SUM(F2:H2)"],
+        [
+            "alice",
+            "Emma",
+            None,
+            total_of("Exercise-1", "E", 2),
+            total_of("Exercise-2", "D", 2),
+            None,
+            "=SUM(F2:H2)",
+        ],
         [
             "bob",
             "Emma",
             "Exercise-1: not filled: Problem 2, total; Exercise-2: no repo",
-            None,
-            None,
+            total_of("Exercise-1", "E", 3),
+            total_of("Exercise-2", "D", 3),
             None,
             "=SUM(F3:H3)",
         ],
@@ -149,27 +164,46 @@ def test_points_go_into_the_grading_sheet_and_a_sheet_per_assignment(
             "carol",
             "Alvina",
             "Exercise-1: no README.md; Exercise-2: no grading",
-            None,
-            None,
+            total_of("Exercise-1", "E", 4),
+            total_of("Exercise-2", "D", 4),
             None,
             "=SUM(F4:H4)",
         ],
     ]
     assert rows(workbook["Exercise-1"]) == [
         ["user", "Examiner", "Problem 1", "Problem 2", "Total", "Check"],
-        ["alice", "Emma", 7, 12, 19, None],
-        ["bob", "Emma", 5, None, None, "not filled: Problem 2, total"],
-        ["carol", "Alvina", None, None, None, "no README.md"],
+        ["alice", "Emma", 7, 12, '=IF(COUNT(C2:D2)<2,"",SUM(C2:D2))', None],
+        [
+            "bob",
+            "Emma",
+            5,
+            None,
+            '=IF(COUNT(C3:D3)<2,"",SUM(C3:D3))',
+            "not filled: Problem 2, total",
+        ],
+        [
+            "carol",
+            "Alvina",
+            None,
+            None,
+            '=IF(COUNT(C4:D4)<2,"",SUM(C4:D4))',
+            "no README.md",
+        ],
     ]
     assert rows(workbook["Exercise-2"])[:2] == [
         ["user", "Examiner", "=Task", "Total", "Check"],
-        ["alice", "Emma", 4, 4, None],
+        ["alice", "Emma", 4, '=IF(COUNT(C2:C2)<1,"",SUM(C2:C2))', None],
     ]
     assert workbook["Exercise-2"]["C1"].data_type == "s"
     assert rows(workbook["Limits (2)"]) == [
         ["team", "Report", "Total", "Check"],
-        ["group-1", 9, 9, None],
-        ["group-2", None, None, "failed: GitHub answered 403 Forbidden"],
+        ["group-1", 9, '=IF(COUNT(B2:B2)<1,"",SUM(B2:B2))', None],
+        [
+            "group-2",
+            None,
+            '=IF(COUNT(B3:B3)<1,"",SUM(B3:B3))',
+            "failed: GitHub answered 403 Forbidden",
+        ],
     ]
 
 
