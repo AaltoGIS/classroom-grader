@@ -3,7 +3,7 @@
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from functools import cache
@@ -89,25 +89,63 @@ def match_registered(
     An unclear username fits several people equally well, or fits a person
     whom another username fits too; it is mapped to those people.
     """
-    matched: dict[str, Registered] = {}
-    unclear: dict[str, list[Registered]] = {}
+    fits: dict[str, list[Registered]] = {}
     for username in usernames:
         scores = sorted(
             ((fit_score(username, person), i) for i, person in enumerate(people)),
             key=lambda pair: (-pair[0], pair[1]),  # equal fits in the list's order
         )
-        if not scores or scores[0][0] < MIN_SCORE:
-            continue
-        close = [people[i] for score, i in scores if scores[0][0] - score < MIN_GAP]
-        if len(close) > 1:
-            unclear[username] = close
+        if scores and scores[0][0] >= MIN_SCORE:
+            fits[username] = [
+                people[i] for score, i in scores if scores[0][0] - score < MIN_GAP
+            ]
+    return pick_unique(fits)
+
+
+def pick_unique(
+    fits: Mapping[str, Sequence[Registered]],
+) -> tuple[dict[str, Registered], dict[str, list[Registered]]]:
+    """Split the people that fit each username into matches and unclear ones.
+
+    A username matches when one person fits it and that person fits no other
+    username; the other usernames are unclear.
+    """
+    taken = Counter(person for people in fits.values() for person in set(people))
+    matched, unclear = {}, {}
+    for user, people in fits.items():
+        if len(people) == 1 and taken[people[0]] == 1:
+            matched[user] = people[0]
         else:
-            matched[username] = close[0]
-    taken = Counter(matched.values())
-    for username, person in list(matched.items()):
-        if taken[person] > 1:
-            unclear[username] = [matched.pop(username)]
+            unclear[user] = list(people)
     return matched, unclear
+
+
+def names_in_text(text: str, people: Sequence[Registered]) -> list[Registered]:
+    """Return the ``people`` whose names ``text`` gives, in their order.
+
+    A name is given where the words of the last name follow each other next to
+    one of the person's first names, before or after them, as in "Ana Sofia De
+    Vries" or "De Vries, Ana"; accents and case are ignored.
+    """
+    words = re.findall("[a-z]+", _folded(text))
+    positions: dict[str, list[int]] = {}
+    for position, word in enumerate(words):
+        positions.setdefault(word, []).append(position)
+    found = []
+    for person in people:
+        last = re.findall("[a-z]+", _folded(person.last))
+        first = set(re.findall("[a-z]+", _folded(person.first)))
+        if not last:
+            continue
+        for start in positions.get(last[0], []):
+            end = start + len(last)
+            if words[start:end] == last and (
+                (start > 0 and words[start - 1] in first)
+                or (end < len(words) and words[end] in first)
+            ):
+                found.append(person)
+                break
+    return found
 
 
 def fit_score(username: str, person: Registered) -> float:
@@ -137,8 +175,13 @@ def fit_score(username: str, person: Registered) -> float:
 
 def name_letters(text: str) -> str:
     """Return the letters a to z of ``text`` in lower case, accents taken off."""
+    return re.sub(r"[^a-z]", "", _folded(text))
+
+
+def _folded(text: str) -> str:
+    """Return ``text`` in lower case with the accents taken off its letters."""
     text = unicodedata.normalize("NFKD", text.casefold()).translate(_LETTERS)
-    return re.sub(r"[^a-z]", "", text)
+    return "".join(char for char in text if not unicodedata.combining(char))
 
 
 def _prefix_fit(user: str, parts: tuple[str, ...]) -> tuple[float, int]:

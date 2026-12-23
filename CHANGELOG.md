@@ -46,7 +46,10 @@ AaltoGIS/gradertools.
   GitHub profiles; each such name is listed for checking. With
   `--registered`, the names still missing come from a list of registered
   students (Sisu's Finnish column names work too) when a username clearly
-  fits one student's name, such as `HHolm77` for Hank Holm.
+  fits one student's name, such as `HHolm77` for Hank Holm. As a last
+  resort, `--files` clones the students' repositories of the named
+  assignments and looks for a registered name in their PDFs, notebooks and
+  text files (PDFs are read with pypdf, a new dependency).
 - `grader points` collects the points of the filled-in grading templates from
   the students' READMEs on GitHub into a new grading spreadsheet: each
   assignment's totals in its exercise column, what needs a look under
