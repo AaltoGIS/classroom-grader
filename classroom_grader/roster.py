@@ -56,7 +56,7 @@ def read_roster(path: Path, username_column: str | None = None) -> Roster:
     row and is reported in ``duplicates``. Usernames become folder names, so one
     that is not a GitHub username is an error.
     """
-    table = _read_csv(path)
+    table = read_csv(path)
     header = [cell.strip().casefold() for cell in table.rows[0]]
     grader_index = header.index(GRADER_COLUMN) if GRADER_COLUMN in header else None
     students: list[Student] = []
@@ -137,7 +137,7 @@ def roster_with_graders(
     the widest row. The other cells, the separator, the encoding and the line
     endings stay as they were.
     """
-    table = _read_csv(path)
+    table = read_csv(path)
     header = [cell.strip().casefold() for cell in table.rows[0]]
     if GRADER_COLUMN in header:
         grader_index = header.index(GRADER_COLUMN)
@@ -165,8 +165,8 @@ def roster_with_graders(
         ) from None
 
 
-def _read_csv(path: Path) -> _CsvFile:
-    """Read a roster's rows, guessing its encoding, separator and line endings."""
+def read_csv(path: Path) -> _CsvFile:
+    """Read a CSV file's rows, guessing its encoding, separator and line endings."""
     text, encoding = decode_text(path.read_bytes())
     delimiter = _delimiter(text)
     # newline="" keeps each line's ending, so rows can end at CR, LF or CRLF.

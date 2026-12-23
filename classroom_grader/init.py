@@ -6,7 +6,7 @@ import os
 import re
 from pathlib import Path
 
-from classroom_grader import GraderError, write_new
+from classroom_grader import GraderError, ask_on_terminal, write_new
 from classroom_grader.settings import (
     DEFAULT_COMMENT,
     DEFAULT_GRADE_LIMITS,
@@ -82,12 +82,14 @@ def run(args: argparse.Namespace) -> int:
     settings_path = root / SETTINGS_FILE
     if os.path.lexists(settings_path):
         raise GraderError(f"{settings_path} exists already; edit it instead")
-    organization = args.organization or _ask("GitHub organization")
-    classroom = args.classroom or _ask("Classroom 50 classroom")
-    roster = args.roster or _ask("Roster CSV file", DEFAULT_ROSTER)
+    organization = args.organization or ask_on_terminal("GitHub organization")
+    classroom = args.classroom or ask_on_terminal("Classroom 50 classroom")
+    roster = args.roster or ask_on_terminal("Roster CSV file", DEFAULT_ROSTER)
     names = args.assignment
     if names is None:
-        names = (_ask("Assignment folder names, separated by commas") or "").split(",")
+        names = (
+            ask_on_terminal("Assignment folder names, separated by commas") or ""
+        ).split(",")
     data = {
         "organization": organization,
         "roster": roster,
@@ -156,19 +158,9 @@ def _update_gitignore(path: Path, old: bytes | None) -> None:
     print(f"Added {', '.join(missing)} to {path}")
 
 
-def _ask(question: str, default: str | None = None) -> str | None:
-    """Ask on the terminal; return ``default`` for an empty answer or no input."""
-    prompt = f"{question} [{default}]: " if default else f"{question}: "
-    try:
-        answer = input(prompt).strip()
-    except EOFError:
-        answer = ""
-    return answer or default
-
-
 def _confirm(question: str) -> bool:
     """Ask a yes/no question; anything but yes, or no input, means no."""
-    return (_ask(f"{question} [y/N]") or "").lower() in ("y", "yes")
+    return (ask_on_terminal(f"{question} [y/N]") or "").lower() in ("y", "yes")
 
 
 def _settings_text(settings: Settings, roster: str) -> str:
