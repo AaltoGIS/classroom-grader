@@ -39,17 +39,19 @@ AaltoGIS/gradertools.
   splits the students between the assistants, in the spreadsheet and in the
   roster's `grader` column.
 - `grader names` fills in the students' first and last names in a copy of a
-  grading spreadsheet from a chat in which they gave their names and GitHub
-  usernames, and lists the students without a name and the names to check.
-  With `--github`, the names still missing come from the author names of the
-  students' own commits in an assignment's repositories, else from their
-  GitHub profiles; each such name is listed for checking. With
-  `--registered`, the names still missing come from a list of registered
-  students (Sisu's Finnish column names work too) when a username clearly
-  fits one student's name, such as `HHolm77` for Hank Holm. As a last
-  resort, `--files` clones the students' repositories of the named
-  assignments and looks for a registered name in their PDFs, notebooks and
-  text files (PDFs are read with pypdf, a new dependency).
+  grading spreadsheet, starting from the list of registered students (a CSV
+  file or an Excel workbook, asked for when `--registered` is left out;
+  Sisu's Finnish column names work too), and lists the students without a
+  name and the names to check. The names still missing come, in this order,
+  from a chat in which the students gave their names and GitHub usernames
+  (`--chat`, optional); from the author names of the students' own commits
+  in their repositories of the individual assignments, else from their
+  GitHub profiles (`--github` names the assignments, `--no-github` skips
+  this); from the registered student whose name a username clearly fits,
+  such as `HHolm77` for Hank Holm; and as a last resort from a registered
+  name in the PDFs, notebooks and text files of the students' repositories,
+  which are cloned or updated for this (`--files`, `--no-files`; PDFs are
+  read with pypdf, a new dependency).
 - `grader points` collects the points of the filled-in grading templates from
   the students' READMEs on GitHub into a new grading spreadsheet: each
   assignment's totals in its exercise column, what needs a look under

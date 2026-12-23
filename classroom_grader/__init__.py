@@ -12,6 +12,16 @@ class GraderError(Exception):
     """A problem the user can fix; ``grader`` reports it without a traceback."""
 
 
+def ask_on_terminal(question: str, default: str | None = None) -> str | None:
+    """Ask on the terminal; return ``default`` for an empty answer or no input."""
+    prompt = f"{question} [{default}]: " if default else f"{question}: "
+    try:
+        answer = input(prompt).strip()
+    except EOFError:
+        answer = ""
+    return answer or default
+
+
 def check_new_path(path: Path) -> None:
     """Raise ``GraderError`` when ``path`` exists, even as a link, or has no folder."""
     if os.path.lexists(path):

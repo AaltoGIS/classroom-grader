@@ -3,9 +3,10 @@
 import argparse
 import io
 from collections import Counter
+from collections.abc import Iterable
 from pathlib import Path
 
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils.cell import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
@@ -195,15 +196,36 @@ def grading_workbook(spec: GradingSheet, students: list[Student]) -> Workbook:
 
 
 def header_columns(sheet: Worksheet) -> dict[str, int]:
-    """Return the column numbers of ``sheet``'s first row by name.
+    """Return the column numbers of ``sheet``'s first row by name."""
+    return column_numbers(cell.value for cell in sheet[1])
 
-    The names are casefolded, with their spaces collapsed.
+
+def column_numbers(header: Iterable[object]) -> dict[str, int]:
+    """Return the number, counted from 1, of each column that ``header`` names.
+
+    The names are casefolded, with their spaces collapsed; empty cells name none.
     """
     return {
-        " ".join(str(cell.value).split()).casefold(): cell.column
-        for cell in sheet[1]
-        if cell.value is not None
+        " ".join(str(value).split()).casefold(): number
+        for number, value in enumerate(header, start=1)
+        if value not in (None, "")
     }
+
+
+def open_workbook(path: Path) -> Workbook:
+    """Load the Excel workbook ``path``, keeping its formulas."""
+    not_xlsx = GraderError(f"{path} is not an Excel workbook (.xlsx)")
+    if path.suffix.casefold() != ".xlsx":
+        raise not_xlsx
+    try:
+        workbook = load_workbook(path)
+    except OSError:
+        raise
+    except Exception:  # openpyxl fails in many ways on a file of another kind
+        raise not_xlsx from None
+    if not workbook.worksheets:
+        raise not_xlsx
+    return workbook
 
 
 def _cell_name(column: int, row: int) -> str:

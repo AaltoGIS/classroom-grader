@@ -2,6 +2,7 @@
 
 import argparse
 import io
+import os
 import re
 from collections import Counter
 from collections.abc import Collection, Mapping
@@ -9,10 +10,9 @@ from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 
-from openpyxl import Workbook, load_workbook
 from openpyxl.worksheet.worksheet import Worksheet
 
-from classroom_grader import GraderError, check_new_path, write_new
+from classroom_grader import GraderError, ask_on_terminal, check_new_path, write_new
 from classroom_grader.course import (
     add_course_option,
     add_jobs_option,
@@ -34,18 +34,18 @@ from classroom_grader.registered import (
     match_registered,
     names_in_text,
     pick_unique,
-    registered_names,
+    read_registered,
     unlisted,
 )
 from classroom_grader.repo import grader_identity, repo_name, tracked_files
 from classroom_grader.roster import USERNAME, decode_text
 from classroom_grader.settings import SHEET_FIRST_COLUMNS, Assignment, Settings
-from classroom_grader.sheet import header_columns
+from classroom_grader.sheet import header_columns, open_workbook
 from classroom_grader.table import printable
 
 HELP = (
-    "Fill in the students' names in a grading spreadsheet from a chat, GitHub or "
-    "the registration list."
+    "Fill in the students' names in a grading spreadsheet from the registered "
+    "students, a chat, GitHub and the students' files."
 )
 NAME_COLUMNS = SHEET_FIRST_COLUMNS[:3]  # user, Lastname, Firstname
 # A name and a GitHub username, such as "Emma Virta, emmav" or "Emma Virta (emmav)".
@@ -66,7 +66,10 @@ class FilledNames:
 
 @dataclass
 class GitHubName:
-    """A student's full name on GitHub; ``source`` is "commits" or "GitHub profile"."""
+    """A student's full name on GitHub and its source.
+
+    ``source`` is "GitHub profile" or names the commits, as in "commits in Exercise-1".
+    """
 
     username: str
     name: str | None = None
@@ -93,32 +96,40 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "Lastname and Firstname",
     )
     parser.add_argument(
-        "--chat",
-        type=Path,
-        help='chat saved as text, with lines such as "Emma Virta, emmav"',
-    )
-    parser.add_argument(
-        "--github",
-        metavar="ASSIGNMENT",
-        help="assignment in grader.toml whose repositories give the names still "
-        "missing: the author name in the student's own commits, else the name "
-        "in their GitHub profile",
-    )
-    parser.add_argument(
         "--registered",
         type=Path,
-        metavar="SPREADSHEET",
-        help="registered students, with last and first name columns such as "
-        "Sukunimi and Etunimet; a name still missing comes from the student "
-        "whose name the username clearly fits",
+        metavar="FILE",
+        help="registered students, a CSV file or Excel workbook with last and "
+        "first name columns such as Sukunimi and Etunimet; asked for when left "
+        "out",
     )
     parser.add_argument(
+        "--chat",
+        type=Path,
+        help='chat saved as text, with lines such as "Emma Virta, emmav"; read first',
+    )
+    github = parser.add_mutually_exclusive_group()
+    github.add_argument(
+        "--github",
+        action="append",
+        metavar="ASSIGNMENT",
+        help="assignment whose repositories give the names still missing by the "
+        "author names in the student's own commits, else their GitHub profile; "
+        "repeat for more; the default is every individual assignment in "
+        "grader.toml",
+    )
+    github.add_argument("--no-github", action="store_true", help="skip GitHub")
+    files = parser.add_mutually_exclusive_group()
+    files.add_argument(
         "--files",
         action="append",
         metavar="ASSIGNMENT",
-        help="assignment whose repositories are searched for a registered "
-        "student's name, the last resort; they are cloned or updated as grader "
-        "fetch does; repeat for more; needs --registered",
+        help="assignment whose repositories are searched for a registered name, "
+        "the last resort; they are cloned or updated as grader fetch does; "
+        "repeat for more; the default is every individual assignment",
+    )
+    files.add_argument(
+        "--no-files", action="store_true", help="skip the students' files"
     )
     parser.add_argument(
         "--output", type=Path, required=True, help="workbook to write; must not exist"
@@ -135,67 +146,52 @@ def run(args: argparse.Namespace) -> int:
     Return 1 when GitHub or a repository could not be read for a student.
     """
     check_new_path(args.output)
-    if not (args.chat or args.github or args.registered):
-        raise GraderError("grader names needs --chat, --github or --registered")
-    if args.files and not args.registered:
-        raise GraderError(
-            "grader names --files needs --registered, the names it looks for"
-        )
-    workbook = _open_workbook(args.spreadsheet)
+    workbook = open_workbook(args.spreadsheet)
     sheet = workbook.worksheets[0]
     columns = _name_columns(sheet, args.spreadsheet)
-    people = None
-    if args.registered:
-        registered = _open_workbook(args.registered).worksheets[0]
-        people = registered_names(registered, args.registered)
+    settings = None if args.no_github and args.no_files else course_settings(args)
+    github = None if args.no_github else _github_setup(args, settings)
+    files = None if args.no_files else _files_setup(args, settings)
     users = _sheet_users(sheet, columns)
-    github = _github_setup(args) if args.github else None
-    files = _files_setup(args) if args.files else None
     full_names: dict[str, str] = {}
     unknown: list[str] = []
     if args.chat:
         chat, _ = decode_text(args.chat.read_bytes())
         full_names, unknown = names_in_chat(chat, users)
+    people = read_registered(args.registered or _ask_registered())
     found: list[GitHubName] = []
     if github:
-        settings, assignment, token = github
-        look_up = partial(name_on_github, settings, assignment, token=token)
+        assignments, token = github
+        look_up = partial(name_on_github, settings, assignments, token=token)
         found = map_in_parallel(look_up, _unnamed(users, full_names), args.jobs)
         full_names |= {f.username.casefold(): f.name for f in found if f.name}
     names = {key: split_name(name) for key, name in full_names.items()}
-    matched, unclear, in_files, unclear_in_files = {}, {}, {}, {}
+    to_fill = [
+        names[key] for key, (_, named) in users.items() if not named and key in names
+    ]
+    listed = [*_sheet_names(sheet, columns), *to_fill]
+    matched, unclear = match_registered(
+        _unnamed(users, names), unlisted(people, listed)
+    )
+    names |= {user.casefold(): (p.last, p.first) for user, p in matched.items()}
+    in_files, unclear_in_files = {}, {}
     searches: dict[str, FileSearch] = {}
-    if people is not None:
-        to_fill = [
-            names[key]
-            for key, (_, named) in users.items()
-            if not named and key in names
-        ]
-        listed = [*_sheet_names(sheet, columns), *to_fill]
-        candidates = unlisted(people, listed)
-        matched, unclear = match_registered(_unnamed(users, names), candidates)
-        names |= {user.casefold(): (p.last, p.first) for user, p in matched.items()}
-        if files:
-            settings, assignments = files
-            listed += [(p.last, p.first) for p in matched.values()]
-            search = partial(
-                search_files,
-                settings,
-                assignments,
-                unlisted(people, listed),
-                graders=grader_identity(settings.root),
-            )
-            for done in map_in_parallel(search, _unnamed(users, names), args.jobs):
-                searches[done.username] = done
-            in_files, unclear_in_files = pick_unique(
-                {
-                    user: list(done.found)
-                    for user, done in searches.items()
-                    if done.found
-                }
-            )
-            names |= {u.casefold(): (p.last, p.first) for u, p in in_files.items()}
-        unclear = {user: fits for user, fits in unclear.items() if user not in in_files}
+    if files:
+        listed += [(p.last, p.first) for p in matched.values()]
+        search = partial(
+            search_files,
+            settings,
+            files,
+            unlisted(people, listed),
+            graders=grader_identity(settings.root),
+        )
+        for done in map_in_parallel(search, _unnamed(users, names), args.jobs):
+            searches[done.username] = done
+        in_files, unclear_in_files = pick_unique(
+            {user: list(done.found) for user, done in searches.items() if done.found}
+        )
+        names |= {u.casefold(): (p.last, p.first) for u, p in in_files.items()}
+    unclear = {user: fits for user, fits in unclear.items() if user not in in_files}
     result = fill_names(sheet, columns, names)
     content = io.BytesIO()
     workbook.save(content)
@@ -211,7 +207,7 @@ def run(args: argparse.Namespace) -> int:
             if len(first.split()) > 1:
                 long_names.append(f"{user}: {first} / {last}")
     for heading, lines in (
-        (f"No name {_sources(args)}", result.missing),
+        (f"No name {_sources(args.chat, github, files)}", result.missing),
         ("Kept the names already in the spreadsheet", result.kept),
         ("Three or more words; check Firstname / Lastname", long_names),
         ("A name with a username that is not in the spreadsheet", unknown),
@@ -291,28 +287,32 @@ def names_in_chat(
 
 
 def name_on_github(
-    settings: Settings, assignment: Assignment, username: str, *, token: str
+    settings: Settings, assignments: list[Assignment], username: str, *, token: str
 ) -> GitHubName:
-    """Return ``username``'s full name from their repository of ``assignment``.
+    """Return ``username``'s full name from their repositories of ``assignments``.
 
-    The author name that their own commits give most often comes first, then
-    the name in their GitHub profile; only a name of two or more words counts.
-    A ``username`` that cannot be a GitHub username is not looked up.
+    The author name that their own commits give most often in the first
+    repository that gives one comes first, then the name in their GitHub
+    profile; only a name of two or more words counts. A ``username`` that
+    cannot be a GitHub username is not looked up.
     """
     if not USERNAME.fullmatch(username):
         return GitHubName(username, error="not a GitHub username; not looked up")
-    repo = repo_name(assignment, username)
     try:
-        try:
-            authors = commit_author_names(settings.organization, repo, username, token)
-        except GitHubError as error:
-            if error.status not in (404, 409):  # no repository, an empty one
-                raise
-            authors = []
-        if commit_names := [name for name in map(full_name, authors) if name]:
-            # Counter keeps the first, newest, of names given equally often.
-            name = Counter(commit_names).most_common(1)[0][0]
-            return GitHubName(username, name, "commits")
+        for assignment in assignments:
+            repo = repo_name(assignment, username)
+            try:
+                authors = commit_author_names(
+                    settings.organization, repo, username, token
+                )
+            except GitHubError as error:
+                if error.status not in (404, 409):  # no repository, an empty one
+                    raise
+                authors = []
+            if commit_names := [name for name in map(full_name, authors) if name]:
+                # Counter keeps the first, newest, of names given equally often.
+                name = Counter(commit_names).most_common(1)[0][0]
+                return GitHubName(username, name, f"commits in {assignment.name}")
         if name := full_name(profile_name(username, token) or ""):
             return GitHubName(username, name, "GitHub profile")
     except GraderError as error:
@@ -446,15 +446,15 @@ def _unnamed(
     ]
 
 
-def _sources(args: argparse.Namespace) -> str:
+def _sources(chat: object, github: object, files: object) -> str:
     """Return where the names were looked for, such as "in the chat or on GitHub"."""
     sources = [
         source
         for source, used in (
-            ("in the chat", args.chat),
-            ("on GitHub", args.github),
-            ("in the registration list", args.registered),
-            ("in the students' files", args.files),
+            ("in the chat", chat),
+            ("on GitHub", github),
+            ("in the registration list", True),
+            ("in the students' files", files),
         )
         if used
     ]
@@ -463,39 +463,47 @@ def _sources(args: argparse.Namespace) -> str:
     )
 
 
-def _open_workbook(path: Path) -> Workbook:
-    """Load the Excel workbook ``path``, keeping its formulas."""
-    not_xlsx = GraderError(f"{path} is not an Excel workbook (.xlsx)")
-    if path.suffix.casefold() != ".xlsx":
-        raise not_xlsx
-    try:
-        workbook = load_workbook(path)
-    except OSError:
-        raise
-    except Exception:  # openpyxl fails in many ways on a file of another kind
-        raise not_xlsx from None
-    if not workbook.worksheets:
-        raise not_xlsx
-    return workbook
+def _ask_registered() -> Path:
+    """Ask on the terminal for the registered students' file."""
+    answer = ask_on_terminal("Registered students' CSV file or Excel workbook")
+    if not answer:
+        raise GraderError(
+            "grader names needs the registered students: give their CSV file or "
+            "Excel workbook, or --registered"
+        )
+    answer = answer.strip("'\"")
+    if os.name != "nt":  # a file dropped into a terminal, as in My\ Course.csv
+        answer = re.sub(r"\\(.)", r"\1", answer)
+    return Path(answer).expanduser()
 
 
-def _github_setup(args: argparse.Namespace) -> tuple[Settings, Assignment, str]:
-    """Return the course settings, the ``--github`` assignment and a GitHub token."""
-    settings = course_settings(args)
-    (assignment,) = _individual_assignments(settings, [args.github])
-    return settings, assignment, require_token("grader names --github reads commits")
+def _github_setup(
+    args: argparse.Namespace, settings: Settings
+) -> tuple[list[Assignment], str] | None:
+    """Return the assignments whose commits give names, and a GitHub token."""
+    assignments = _individual_assignments(settings, args.github)
+    if not assignments:
+        return None
+    return assignments, require_token("grader names reads commits")
 
 
-def _files_setup(args: argparse.Namespace) -> tuple[Settings, list[Assignment]]:
-    """Return the course settings and the ``--files`` assignments; check pypdf."""
-    settings = course_settings(args)
+def _files_setup(args: argparse.Namespace, settings: Settings) -> list[Assignment]:
+    """Return the assignments whose files give names; check that pypdf is there."""
     assignments = _individual_assignments(settings, args.files)
-    require_pdf_reader()
-    return settings, assignments
+    if assignments:
+        require_pdf_reader()
+    return assignments
 
 
-def _individual_assignments(settings: Settings, names: list[str]) -> list[Assignment]:
-    """Return the named assignments; a group assignment is an error."""
+def _individual_assignments(
+    settings: Settings, names: list[str] | None
+) -> list[Assignment]:
+    """Return the named assignments, else every individual one in grader.toml.
+
+    A named group assignment is an error.
+    """
+    if names is None:
+        return [a for a in settings.assignments.values() if a.type != "group"]
     assignments = select_assignments(settings, names)
     for assignment in assignments:
         if assignment.type == "group":

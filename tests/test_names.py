@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import zipfile
 
@@ -32,6 +33,8 @@ roster = "student_info.csv"
 
 [assignments.Exercise-1]
 
+[assignments.Exercise-2]
+
 [assignments.Exercise-6]
 type = "group"
 """
@@ -39,7 +42,10 @@ type = "group"
 
 @pytest.fixture
 def spreadsheet(tmp_path):
-    """A grading spreadsheet with a row per student; Bob's names are filled in."""
+    """A grading spreadsheet with a row per student; Bob's names are filled in.
+
+    Next to it are the chat and an empty list of registered students.
+    """
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = "Grading"
@@ -50,6 +56,7 @@ def spreadsheet(tmp_path):
     path = tmp_path / "grading.xlsx"
     workbook.save(path)
     (tmp_path / "chat.md").write_text(CHAT, encoding="utf-8")
+    (tmp_path / "registered students.csv").write_text("Sukunimi;Etunimet\n")
     return path
 
 
@@ -59,8 +66,8 @@ def github_course(course, spreadsheet, monkeypatch):
 
     Returns the spreadsheet and a list of the GitHub API addresses asked for.
     Dora's names are filled in; Gina's commits include a grader's and one
-    that GitHub does not link to an account; the last user cannot be a GitHub
-    username.
+    that GitHub does not link to an account; Lena's name is in her second
+    exercise; kim's username cannot be a GitHub username.
     """
     (course / "grader.toml").write_text(SETTINGS, encoding="utf-8")
     monkeypatch.chdir(course)
@@ -72,6 +79,7 @@ def github_course(course, spreadsheet, monkeypatch):
         ("ivy", None, None),
         ("jack", None, None),
         ("kim/../users/kim", None, None),
+        ("lena", None, None),
     ]:
         workbook.active.append([user, last, first, "Emma"])
     workbook.save(spreadsheet)
@@ -85,6 +93,7 @@ def github_course(course, spreadsheet, monkeypatch):
         ],
         "exercise-1-ivy": 409,  # an empty repository
         "exercise-1-jack": 403,
+        "exercise-2-lena": [("lena", "Lena Lahti")],
     }
     profiles = {"hank": "Hank Holm", "ivy": "ivy"}
     reads = []
@@ -98,7 +107,7 @@ def github_course(course, spreadsheet, monkeypatch):
                 raise GitHubError("GitHub answered 404 Not Found", 404)
             return {"login": user, "name": profiles[user]}, None
         repo = url.removeprefix(f"{API_URL}/repos/IntroSDA-2026/").partition("/")[0]
-        user = repo.removeprefix("exercise-1-")
+        user = repo.split("-", 2)[2]
         assert url.endswith(f"/commits?author={user}&per_page=100")
         answer = commits.get(repo, 404)
         if isinstance(answer, int):
@@ -112,14 +121,23 @@ def github_course(course, spreadsheet, monkeypatch):
     return spreadsheet, reads
 
 
-def test_names_from_the_chat_go_into_a_copy(spreadsheet, capsys):
+def test_names_from_the_chat_go_into_a_copy(spreadsheet, monkeypatch, capsys):
     output = spreadsheet.parent / "named.xlsx"
     chat = spreadsheet.parent / "chat.md"
-    args = ["names", str(spreadsheet), "--chat", str(chat), "--output", str(output)]
+    registered = str(spreadsheet.parent / "registered students.csv")
+    # A file dropped into a terminal comes with its spaces escaped, or quoted.
+    answer = f'"{registered}"' if os.name == "nt" else registered.replace(" ", "\\ ")
+    questions = []
+    monkeypatch.setattr("builtins.input", lambda q: questions.append(q) or answer)
+    args = [
+        *("names", str(spreadsheet), "--chat", str(chat), "--no-github"),
+        *("--no-files", "--output", str(output)),
+    ]
     assert cli.main(args) == 0
+    assert questions == ["Registered students' CSV file or Excel workbook: "]
     assert capsys.readouterr().out == (
         "Grading: filled in the names of 4 of 6 students\n"
-        "No name in the chat:\n"
+        "No name in the chat or in the registration list:\n"
         "  gina\n"
         "Kept the names already in the spreadsheet:\n"
         "  bob: Bergmann, Bob (the chat: Bob Bergman)\n"
@@ -146,14 +164,15 @@ def test_github_fills_in_the_names_still_missing(github_course, capsys):
     spreadsheet, reads = github_course
     output = spreadsheet.parent / "named.xlsx"
     chat = spreadsheet.parent / "chat.md"
+    registered = spreadsheet.parent / "registered students.csv"
     args = [
         *("names", str(spreadsheet), "--chat", str(chat)),
-        *("--github", "exercise-1", "--output", str(output)),
+        *("--registered", str(registered), "--no-files", "--output", str(output)),
     ]
     assert cli.main(args) == 1
     assert capsys.readouterr().out == (
-        "Grading: filled in the names of 6 of 11 students\n"
-        "No name in the chat or on GitHub:\n"
+        "Grading: filled in the names of 7 of 12 students\n"
+        "No name in the chat, on GitHub or in the registration list:\n"
         "  ivy\n"
         "  jack\n"
         "  kim/../users/kim\n"
@@ -164,18 +183,22 @@ def test_github_fills_in_the_names_still_missing(github_course, capsys):
         "A name with a username that is not in the spreadsheet:\n"
         "  Dave Dent, dave-typo\n"
         "Names from GitHub; check them:\n"
-        "  gina: Gina Green (their commits)\n"
+        "  gina: Gina Green (their commits in Exercise-1)\n"
         "  hank: Hank Holm (their GitHub profile)\n"
+        "  lena: Lena Lahti (their commits in Exercise-2)\n"
         "Could not read GitHub:\n"
         "  jack: GitHub answered 403 for exercise-1-jack\n"
         "  kim/../users/kim: not a GitHub username; not looked up\n"
         f"Wrote {output}\n"
     )
-    commits = f"{API_URL}/repos/IntroSDA-2026/exercise-1-{{0}}/commits?author={{0}}"
+    commits = f"{API_URL}/repos/IntroSDA-2026/exercise-{{}}-{{}}/commits?author={{}}"
     assert sorted(reads) == sorted(
         [
-            f"{commits.format(user)}&per_page=100"
-            for user in ("gina", "hank", "ivy", "jack")
+            f"{commits.format(exercise, user, user)}&per_page=100"
+            for exercise, user in [
+                *((1, user) for user in ("gina", "hank", "ivy", "jack", "lena")),
+                *((2, user) for user in ("hank", "ivy", "lena")),
+            ]
         ]
         + [f"{API_URL}/users/{user}" for user in ("hank", "ivy")]
     )
@@ -187,6 +210,7 @@ def test_github_fills_in_the_names_still_missing(github_course, capsys):
         ["ivy", None, None],
         ["jack", None, None],
         ["kim/../users/kim", None, None],
+        ["lena", "Lahti", "Lena"],
     ]
 
 
@@ -209,28 +233,19 @@ def test_registered_names_fill_in_the_usernames_they_clearly_fit(tmp_path, capsy
     ]:
         workbook.active.append(row)
     workbook.save(tmp_path / "grading.xlsx")
-    registered = Workbook()
-    registered.active.append(["SUKUNIMI", "ETUNIMET"])
-    for row in [
-        ("Bergmann", "Bob"),
-        ("Holm", "Hank"),
-        ("Miller", "Katie"),
-        ("De Vries", "Ana Sofia"),
-        ("Virta", "Jaana"),
-        ("Virta", "Juho"),
-        ("Green", "Gina"),
-        ("Lind", "Oskar"),
-        ("Tabb", "Tom\tTim"),
-        ("Example", "Erin"),
-    ]:
-        registered.active.append(row)
-    registered.save(tmp_path / "registered.xlsx")
+    (tmp_path / "registered.csv").write_text(
+        "SUKUNIMI;ETUNIMET\nBergmann;Bob\nHolm;Hank\nMiller;Katie\n"
+        "De Vries;Ana Sofia\nVirta;Jaana\nVirta;Juho\nGreen;Gina\nLind;Oskar\n"
+        "Tabb;Tom\tTim\nExample;Erin\n",
+        encoding="utf-8",
+    )
     # A chat name for Bob's filled-in row is kept out; Oskar stays a candidate.
     (tmp_path / "chat.md").write_text("Oskar Lind, bob\n", encoding="utf-8")
     output = tmp_path / "named.xlsx"
     args = [
         *("names", str(tmp_path / "grading.xlsx"), "--chat", str(tmp_path / "chat.md")),
-        *("--registered", str(tmp_path / "registered.xlsx"), "--output", str(output)),
+        *("--registered", str(tmp_path / "registered.csv"), "--no-github"),
+        *("--no-files", "--output", str(output)),
     ]
     assert cli.main(args) == 0
     assert capsys.readouterr().out == (
@@ -290,9 +305,7 @@ def pdf_with_text(text):
 def test_files_give_the_registered_names_still_missing(
     course, github, monkeypatch, capsys
 ):
-    (course / "grader.toml").write_text(
-        SETTINGS + "\n[assignments.Exercise-2]\n", encoding="utf-8"
-    )
+    (course / "grader.toml").write_text(SETTINGS, encoding="utf-8")
     monkeypatch.chdir(course)
     when = "2026-11-10T12:00:00+02:00"
     template = {"README.md": "# Exercise\n\nBy Emma Virta, the teacher\n"}
@@ -347,7 +360,7 @@ def test_files_give_the_registered_names_still_missing(
     registered.save(course / "registered.xlsx")
     args = [
         *("names", "grading.xlsx", "--registered", "registered.xlsx"),
-        *("--files", "Exercise-1", "--files", "Exercise-2", "--output", "named.xlsx"),
+        *("--no-github", "--output", "named.xlsx"),
     ]
     assert cli.main(args) == 0
     assert capsys.readouterr().out == (
@@ -388,42 +401,37 @@ def test_name_letters_take_accents_off():
         ("no Firstname", "has no column Firstname in its first row"),
         ("not a workbook", "is not an Excel workbook"),
         ("macro workbook", "is not an Excel workbook (.xlsx)"),
-        ("no source", "grader names needs --chat, --github or --registered"),
+        ("no registered list", "grader names needs the registered students"),
         ("group assignment", "Exercise-6 is a group assignment"),
-        ("no GitHub login", "grader names --github reads commits through the GitHub"),
+        ("no GitHub login", "grader names reads commits through the GitHub"),
         ("registered without names", "needs a last name column (lastname, last name"),
-        ("files without registered", "grader names --files needs --registered"),
         ("no PDF reader", "reading the students' PDFs needs pypdf"),
     ],
 )
 def test_names_are_refused(github_course, monkeypatch, capsys, change, message):
     spreadsheet, reads = github_course
     output = spreadsheet.parent / "named.xlsx"
+    registered = spreadsheet.parent / "registered students.csv"
     sources = ["--chat", str(spreadsheet.parent / "chat.md")]
-    if change == "no source":
-        sources = []
+    sources += ["--registered", str(registered)]
+    if change == "no registered list":
+        sources = ["--no-github", "--no-files"]
+        monkeypatch.setattr("builtins.input", lambda question: "")
     elif change == "group assignment":
         sources += ["--github", "Exercise-6"]
     elif change == "no GitHub login":
-        sources = ["--github", "Exercise-1"]
         monkeypatch.delenv("GH_TOKEN")
         monkeypatch.delenv("GITHUB_TOKEN", raising=False)
         no_cli = [sys.executable, "-c", "raise SystemExit(1)"]
         monkeypatch.setattr("classroom_grader.github.GH_TOKEN_COMMAND", no_cli)
-    elif change == "files without registered":
-        sources += ["--files", "Exercise-1"]
     elif change == "no PDF reader":
-        registered = Workbook()
-        registered.active.append(["Lastname", "Firstname"])
-        registered.save(spreadsheet.parent / "registered.xlsx")
-        sources += ["--registered", str(spreadsheet.parent / "registered.xlsx")]
-        sources += ["--files", "Exercise-1"]
+        sources += ["--no-github"]
         monkeypatch.setitem(sys.modules, "pypdf", None)
     elif change == "registered without names":
-        registered = Workbook()
-        registered.active.append(["Name", "Email"])
-        registered.save(spreadsheet.parent / "registered.xlsx")
-        sources += ["--registered", str(spreadsheet.parent / "registered.xlsx")]
+        workbook = Workbook()
+        workbook.active.append(["Name", "Email"])
+        workbook.save(spreadsheet.parent / "registered.xlsx")
+        sources[-1] = str(spreadsheet.parent / "registered.xlsx")
     elif change == "output exists":
         output.write_bytes(b"")
     elif change == "no Firstname":

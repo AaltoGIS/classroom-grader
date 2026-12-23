@@ -9,14 +9,14 @@ from difflib import SequenceMatcher
 from functools import cache
 from pathlib import Path
 
-from openpyxl.worksheet.worksheet import Worksheet
-
 from classroom_grader import GraderError
-from classroom_grader.sheet import header_columns
+from classroom_grader.roster import read_csv
+from classroom_grader.sheet import column_numbers, open_workbook
 
 # Header names, case ignored: the grading spreadsheet's, English, and Sisu's Finnish.
 LAST_NAME_HEADERS = ("lastname", "last name", "surname", "sukunimi")
 FIRST_NAME_HEADERS = ("firstname", "first name", "first names", "etunimet", "etunimi")
+CSV_SUFFIXES = (".csv", ".tsv", ".txt")  # other files are read as Excel workbooks
 # A username fits a name with a score of 0 to 1; the best fit is used when it
 # scores at least MIN_SCORE and every other name at least MIN_GAP less.
 MIN_SCORE = 0.85
@@ -33,23 +33,30 @@ class Registered:
     first: str
 
 
-def registered_names(sheet: Worksheet, path: Path) -> list[Registered]:
-    """Return the students in ``sheet``, whose first row names its columns.
+def read_registered(path: Path) -> list[Registered]:
+    """Return the students in ``path``, a CSV file or an Excel workbook.
 
-    Rows without both names, or with control characters, are left out.
+    The first row, of the first sheet in a workbook, names the columns. Rows
+    without both names, or with control characters, are left out.
     """
-    header = header_columns(sheet)
+    if path.suffix.casefold() in CSV_SUFFIXES:
+        rows: Sequence[Sequence[object]] = read_csv(path).rows
+        where = f"{path}: the first row"
+    else:
+        sheet = open_workbook(path).worksheets[0]
+        rows = list(sheet.iter_rows(values_only=True))
+        where = f"{path}: the first row of the first sheet, {sheet.title},"
+    header = column_numbers(rows[0] if rows else ())
     last = next((header[h] for h in LAST_NAME_HEADERS if h in header), None)
     first = next((header[h] for h in FIRST_NAME_HEADERS if h in header), None)
     if last is None or first is None:
         raise GraderError(
-            f"{path}: the first row of the first sheet, {sheet.title}, needs a "
-            f"last name column ({', '.join(LAST_NAME_HEADERS)}) and a first "
-            f"name column ({', '.join(FIRST_NAME_HEADERS)})"
+            f"{where} needs a last name column ({', '.join(LAST_NAME_HEADERS)}) "
+            f"and a first name column ({', '.join(FIRST_NAME_HEADERS)})"
         )
     people = []
-    for row in sheet.iter_rows(min_row=2, values_only=True):
-        raw = [str(row[column - 1] or "") for column in (last, first)]
+    for row in rows[1:]:
+        raw = [str(row[c - 1] or "") if c <= len(row) else "" for c in (last, first)]
         if any(unicodedata.category(char) == "Cc" for char in "".join(raw)):
             continue  # tabs, line breaks and other control characters
         last_name, first_name = (" ".join(value.split()) for value in raw)

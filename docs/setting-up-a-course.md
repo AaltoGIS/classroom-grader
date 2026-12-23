@@ -418,98 +418,98 @@ by hand.
 ## The students' names
 
 The `Lastname` and `Firstname` columns of the grading spreadsheet start empty.
+`grader names` fills them in, in a copy of the spreadsheet, starting from the
+list of registered students, such as an export from Sisu. In the course folder:
+
+```
+grader names grading-2026.xlsx --output grading-2026-names.xlsx
+```
+
+It asks for the registered students' file, a CSV file or an Excel workbook; drag
+the file into the terminal, or give it with `--registered
+Registered_students.csv`. The list needs a row of column names with a last name
+column (`Lastname`, `Last name`, `Surname` or `Sukunimi`) and a first name column
+(`Firstname`, `First name`, `First names`, `Etunimet` or `Etunimi`). A CSV file
+may be separated by commas, semicolons or tabs; of a workbook, the first sheet
+is read.
+
+The spreadsheet stays as it is, and the copy must not exist yet. Any
+spreadsheet whose first sheet has the columns `user`, `Lastname` and
+`Firstname` works, also one that `grader points` wrote; the names already in it
+are kept. The names come in four steps, each for the students still without a
+name:
+
+1. the chat, when you give one with `--chat`;
+2. the author names in the students' own commits on GitHub, else the names in
+   their GitHub profiles;
+3. the registered students whose names the usernames clearly fit;
+4. the registered names in the students' files, such as the PDF of their
+   exercise.
+
+`grader names` then lists the students still without a name, and each name
+from GitHub, the registration list or the files with where it came from, for
+you to check.
+
 If the students posted their names and GitHub usernames in a chat, such as a
-Slack channel, copy the messages into a text file and let `grader names` fill
-them in:
+Slack channel, copy the messages into a text file:
 
 ```
 grader names grading-2026.xlsx --chat student_usernames.md --output grading-2026-names.xlsx
 ```
-
-The spreadsheet stays as it is, and the copy must not exist yet. Any
-spreadsheet whose first sheet has the columns `user`, `Lastname` and
-`Firstname` works, also one that `grader points` wrote.
 
 A line of the chat gives a name when it ends with a username of the
 spreadsheet after a name of two or more words, as in `Emma Virta, emmav`,
 `Emma Virta emmav` or `Emma Virta (emmav)`. Other lines, such as questions and
 Slack's lines of sender and time, are skipped. When several lines name the same
 username, the last one counts. The last word of the name goes to `Lastname`,
-the others to `Firstname`. `grader names` then lists:
+the others to `Firstname`. `grader names` also lists the students whose names
+were in the spreadsheet already and differ from the chat, the names of three or
+more words as they were split, so that you can correct a double last name, and
+the lines with a name, a comma and a username that is not in the spreadsheet,
+such as a mistyped username.
 
-- the students without a name in the chat (or on GitHub);
-- the students whose names were in the spreadsheet already and differ from the
-  chat; their names are kept;
-- the names of three or more words as they were split, so that you can correct
-  a double last name;
-- the lines with a name, a comma and a username that is not in the
-  spreadsheet, such as a mistyped username.
-
-For the students the chat leaves without a name, `--github` reads the names
-from their repositories of an assignment, such as the first exercise:
-
-```
-grader names grading-2026.xlsx --chat student_usernames.md --github Exercise-1 --output grading-2026-names.xlsx
-```
-
-`--github` alone, without `--chat`, also works. For each student whose row has
-no name, `grader names` reads the author names of the student's own commits in
-their repository, the name that git puts in each commit and in GitHub's
+On GitHub, `grader names` reads the student's repositories of every individual
+assignment in `grader.toml`, in its order, until one gives a name;
+`--github Exercise-1 --github Exercise-3` names the assignments, and
+`--no-github` skips GitHub. In each repository it reads the author names of the
+student's own commits, the name that git puts in each commit and in GitHub's
 `.patch` view. A commit counts only when GitHub links it to the student's
 account, so the template's commits and the assistants' grading commits are left
-out. The name given most often wins. When no commit gives a name of two or more
-words, the name in the student's GitHub profile is used, if it has two or more
-words. Run it in the course folder, or pass `--course`; it needs a GitHub
-login, as `grader points` does.
+out. The name given most often wins. When no repository gives a name of two or
+more words, the name in the student's GitHub profile is used, if it has two or
+more words. These names are what the students set in git or on GitHub, so they
+may be nicknames or lack accents. GitHub needs a login, as for `grader points`;
+the students for whom it could not be read are listed apart.
 
-These names are what the students set in git or on GitHub, so they may be
-nicknames or lack accents: `grader names` lists each of them with where it
-came from, for you to check. The chat's names always win, and the students for
-whom GitHub could not be read are listed apart.
-
-The names still missing can come from the list of registered students, such
-as an export from Sisu, by the usernames that hint at them:
-
-```
-grader names grading-2026-names.xlsx --registered Registered_students.xlsx --output grading-2026-names-2.xlsx
-```
-
-The first sheet of the list needs a row of column names with a last name column
-(`Lastname`, `Last name`, `Surname` or `Sukunimi`) and a first name column
-(`Firstname`, `First name`, `First names`, `Etunimet` or `Etunimi`). Students
-whose names are in the grading spreadsheet already are left out of it. A
+From the registration list, students whose names are in the grading
+spreadsheet already, or were filled in by the steps before, are left out. A
 username fits a registered student when its letters, accents and case ignored,
 are the starts of the student's names in any order, such as `HHolm77` for Hank
 Holm or `katiemil` for Katie Miller, or when it resembles a first name and the
 last name joined, as a mistyped username does. A name is filled in only when
 the username clearly fits one student better than any other and no other
 username fits that student; the registered last name and all first names are
-written as they are. `grader names` lists each filled-in name for checking, and
-the unclear usernames with the students they fit. `--registered` also works
-together with `--chat` and `--github`; it fills in after them.
+written as they are. The unclear usernames are listed with the students they
+fit.
 
-As a last resort, `--files` looks for the registered names in the files of
-the students still without a name, such as the PDF of their exercise:
+As a last resort, `grader names` clones or updates the repositories of the
+students still without a name into `submitted/`, as `grader fetch` does, for
+every individual assignment or those named with `--files Exercise-1 --files
+Exercise-2`; `--no-files` skips this step. It reads the PDFs (the first 50
+pages), notebooks, Markdown, `.txt` and `.py` files that git tracks there, not
+files that grading left in the folder. A registered student who is not in the
+spreadsheet yet is found where the words of their last name stand next to one
+of their first names, in either order (`Ana Sofia De Vries` or `De Vries, Ana`),
+accents and case ignored. The name is filled in when a student's files give
+exactly one such name and no other student's files give the same one. Files
+that give several names are listed, and so are the repositories that are
+missing or could not be fetched. Reading PDFs needs pypdf, which a new
+installation has; after an update with `--no-deps`, install it once with `pip
+install pypdf`.
 
-```
-grader names grading-2026-names-2.xlsx --registered Registered_students.xlsx --files Exercise-1 --files Exercise-2 --output grading-2026-names-3.xlsx
-```
-
-For each of these students, `grader names` first clones or updates their
-repository of each named assignment into `submitted/`, as `grader fetch` does,
-and then reads the PDFs (the first 50 pages), notebooks, Markdown, `.txt` and
-`.py` files that git tracks there, not files that grading left in the folder. A registered student who is not in the spreadsheet yet is found
-where the words of their last name stand next to one of their first names, in
-either order (`Ana Sofia De Vries` or `De Vries, Ana`), accents and case
-ignored. The name is filled in when a student's files give exactly one such
-name and no other student's files give the same one; each is listed with the
-file it came from, for checking. Files that give several names are listed, and
-so are the repositories that are missing or could not be fetched. Reading PDFs
-needs pypdf, which a new installation has; after an update with `--no-deps`,
-install it once with `pip install pypdf`.
-
-The copy is written anew, so anything that openpyxl cannot read, such as
-pictures and charts, is not in it.
+Outside the course folder, give `--course`, or skip GitHub and the files with
+`--no-github --no-files`. The copy is written anew, so anything that openpyxl
+cannot read, such as pictures and charts, is not in it.
 
 ## Collecting the points from the READMEs
 
