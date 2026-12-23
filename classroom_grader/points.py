@@ -24,8 +24,16 @@ from classroom_grader.course import (
 )
 from classroom_grader.github import GitHubError, file_text, github_token
 from classroom_grader.repo import repo_name
-from classroom_grader.settings import Assignment, Settings
-from classroom_grader.sheet import BOLD_FONT
+from classroom_grader.roster import Student
+from classroom_grader.settings import (
+    LIMITS_SHEET,
+    SETTINGS_FILE,
+    SHEET_FIRST_COLUMNS,
+    Assignment,
+    GradingSheet,
+    Settings,
+)
+from classroom_grader.sheet import BOLD_FONT, grading_workbook
 from classroom_grader.table import state_counts
 from classroom_grader.template import (
     TemplatePoints,
@@ -35,8 +43,10 @@ from classroom_grader.template import (
 
 HELP = "Collect the points of the students' grading templates on GitHub."
 STATES = ("read", "to check", "no grading", "no repo", "failed")
-TOTALS_SHEET = "Totals"
 CHECK_WIDTH = 60
+# The grading spreadsheet's "Comments / Requires Checking?" and first exercise.
+COMMENTS_COLUMN = len(SHEET_FIRST_COLUMNS)
+FIRST_EXERCISE_COLUMN = len(SHEET_FIRST_COLUMNS) + 1
 _SHEET_FORBIDDEN = re.compile(r"[\[\]:*?/\\]")
 _SHEET_MAX_LENGTH = 31
 
@@ -53,34 +63,41 @@ class PointsResult:
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     """Add the ``grader points`` arguments."""
-    add_repo_options(parser, "every assignment with points")
+    add_repo_options(parser, "every assignment")
     parser.add_argument(
         "--output", type=Path, required=True, help="workbook to write; must not exist"
     )
 
 
 def run(args: argparse.Namespace) -> int:
-    """Write the points of the selected students to ``--output``.
+    """Write the grading spreadsheet with the selected students' points.
 
-    Return 1 when a README could not be read.
+    Without assignment names, read every assignment with points in grader.toml
+    and list the others. Return 1 when a README could not be read.
     """
     if os.path.lexists(args.output):
         raise GraderError(f"{args.output} exists already")
     if not args.output.parent.is_dir():
         raise GraderError(f"no folder {args.output.parent} for {args.output}")
     settings = course_settings(args)
-    if not args.assignments:
-        args.assignments = [
-            name
-            for name, assignment in settings.assignments.items()
-            if assignment.points
-        ]
-        if not args.assignments:
-            raise GraderError(
-                "no assignment in grader.toml has points; add them to the "
-                'assignments\' tables, such as points = { "Problem 1" = 8 }'
-            )
-    refuse_without_points(select_assignments(settings, args.assignments))
+    spec = settings.grading_sheet
+    if spec is None:
+        raise GraderError(
+            f"{settings.root / SETTINGS_FILE} has no [grading_sheet] table, the "
+            'spreadsheet that grader points fills in; add one as in "The grading '
+            'spreadsheet" in docs/setting-up-a-course.md'
+        )
+    exercises = exercise_columns(spec, settings.assignments)
+    assignments = select_assignments(
+        settings, args.assignments or list(settings.assignments)
+    )
+    if args.assignments:
+        refuse_without_points(assignments)
+    elif not any(assignment.points for assignment in assignments):
+        raise GraderError(
+            "no assignment in grader.toml has points; add them to the "
+            'assignments\' tables, such as points = { "Problem 1" = 8 }'
+        )
     token = github_token()
     if token is None:
         raise GraderError(
@@ -88,16 +105,22 @@ def run(args: argparse.Namespace) -> int:
             "a GitHub login: run gh auth login, or set GH_TOKEN"
         )
     roster = load_roster(settings.roster, settings.username_column)
-    selection = select_owners(settings, roster, args)
+    args.assignments = [a.name for a in assignments if a.points]
+    owners = {a.name: names for a, names in select_owners(settings, roster, args)}
     collected = []
-    for assignment, names in selection:
+    for assignment in assignments:
+        heading = assignment.name
+        if assignment.name in exercises:
+            heading += f" ({exercises[assignment.name]})"
+        if assignment.name not in owners:
+            print(f"{heading}: no points in grader.toml")
+            continue
         read_one = partial(read_student_points, settings, assignment, token=token)
-        results = map_in_parallel(read_one, names, args.jobs)
-        print(points_report(assignment, results))
+        results = map_in_parallel(read_one, owners[assignment.name], args.jobs)
+        print(points_report(heading, results))
         collected.append((assignment, results))
-    graders = {s.username.casefold(): s.grader for s in roster.students}
     content = io.BytesIO()
-    points_workbook(collected, graders).save(content)
+    points_workbook(spec, exercises, roster.students, collected).save(content)
     write_new(args.output, content.getvalue())
     print(f"Wrote {args.output}")
     failed = any(r.state == "failed" for _, results in collected for r in results)
@@ -125,48 +148,66 @@ def read_student_points(
     return PointsResult(name, "read", points)
 
 
-def points_report(assignment: Assignment, results: list[PointsResult]) -> str:
+def exercise_columns(
+    spec: GradingSheet, assignments: dict[str, Assignment]
+) -> dict[str, str]:
+    """Return the exercise column of ``spec`` of each individual assignment.
+
+    The individual assignments take the exercise columns in their order in
+    grader.toml; one left without a column is an error.
+    """
+    exercises = list(spec.exercises)
+    names = [name for name, a in assignments.items() if a.type != "group"]
+    if len(names) > len(exercises):
+        raise GraderError(
+            "grader points fills the exercise columns of [grading_sheet] with the "
+            f"individual assignments in order, but grader.toml has {len(names)} "
+            f"({', '.join(names)}) for {len(exercises)} columns "
+            f"({', '.join(exercises)})"
+        )
+    return dict(zip(names, exercises, strict=False))
+
+
+def points_report(heading: str, results: list[PointsResult]) -> str:
     """Return the counts of one assignment, and the students that need a look."""
     summary = state_counts(STATES, [r.state for r in results])
-    lines = [f"{assignment.name}: {summary}"]
+    lines = [f"{heading}: {summary}"]
     lines.extend(f"  {r.student}: {r.check}" for r in results if r.check)
     return "\n".join(lines)
 
 
 def points_workbook(
+    spec: GradingSheet,
+    exercises: dict[str, str],
+    students: list[Student],
     collected: list[tuple[Assignment, list[PointsResult]]],
-    graders: dict[str, str | None],
 ) -> Workbook:
-    """Return a sheet of the students' totals and a sheet per assignment.
+    """Return the grading spreadsheet with the totals, and a sheet per assignment.
 
-    The totals have a column per individual assignment and a row per student,
-    in the order read; the assignment sheets give each problem's points.
-    ``graders`` maps casefolded usernames to their grader.
+    Each individual assignment's totals go into its column of ``exercises``, and
+    what needs a look into the comments column. The assignment sheets give each
+    problem's points.
     """
-    workbook = Workbook()
-    workbook.remove(workbook.active)
-    taken: set[str] = set()
-    individual = [(a, results) for a, results in collected if a.type != "group"]
-    if individual:
-        sheet = workbook.create_sheet(_sheet_title(TOTALS_SHEET, taken))
-        _append_row(
-            sheet, ["user", "Examiner", *(a.name for a, _ in individual), "Check"]
+    workbook = grading_workbook(spec, students)
+    sheet = workbook[spec.name]
+    rows = {s.username.casefold(): row for row, s in enumerate(students, start=2)}
+    graders = {s.username.casefold(): s.grader for s in students}
+    comments: dict[int, list[str]] = {}
+    for assignment, results in collected:
+        if assignment.name not in exercises:
+            continue
+        column = FIRST_EXERCISE_COLUMN + list(spec.exercises).index(
+            exercises[assignment.name]
         )
-        by_student = [{r.student: r for r in results} for _, results in individual]
-        for first in individual[0][1]:
-            name = first.student
-            found = [results[name] for results in by_student]
-            check = [
-                a.name
-                for (a, _), r in zip(individual, found, strict=True)
-                if r.state != "read"
-            ]
-            totals = [r.points.total if r.points else None for r in found]
-            _append_row(
-                sheet,
-                [name, graders.get(name.casefold()), *totals, ", ".join(check) or None],
-            )
-        _style_header(sheet)
+        for r in results:
+            row = rows[r.student.casefold()]
+            if r.points:
+                sheet.cell(row, column, r.points.total)
+            if r.check:
+                comments.setdefault(row, []).append(f"{assignment.name}: {r.check}")
+    for row, notes in comments.items():
+        sheet.cell(row, COMMENTS_COLUMN, "; ".join(notes)).data_type = "s"
+    taken = {spec.name.casefold(), LIMITS_SHEET.casefold()}
     for assignment, results in collected:
         sheet = workbook.create_sheet(_sheet_title(assignment.name, taken))
         group = assignment.type == "group"

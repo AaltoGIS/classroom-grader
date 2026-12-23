@@ -1,4 +1,5 @@
 import base64
+import re
 import sys
 
 import pytest
@@ -19,10 +20,16 @@ points = { "=Task" = 5 }
 
 [assignments.Exercise-3]
 
-# A group assignment whose name the totals' sheet has taken.
-[assignments.Totals]
+# A group assignment whose name the grading spreadsheet's limits have taken.
+[assignments.Limits]
 type = "group"
 points = { Report = 10 }
+
+[grading_sheet]
+name = "Grading"
+exercises = { Ex1 = 20, Ex2 = 5, Ex3 = 10 }
+quizzes = ["Quiz1"]
+quiz_max_points = 100
 """
 API = f"{API_URL}/repos"
 ROSTER = "user,grader\nalice,Emma\nbob,Emma\ncarol,Alvina\n"
@@ -62,7 +69,7 @@ def points_course(course, monkeypatch):
         "exercise-1-carol": None,
         "exercise-2-alice": "## Grading\n- =Task: 4/5 points\n**Total: 4/5 points**",
         "exercise-2-carol": "# Exercise 2\n",
-        "totals-group-1": "## Grading\n- Report: 9/10 points\n**Total: 9/10 points**",
+        "limits-group-1": "## Grading\n- Report: 9/10 points\n**Total: 9/10 points**",
     }
     reads = []
 
@@ -70,7 +77,7 @@ def points_course(course, monkeypatch):
         reads.append(url)
         assert token == "test-token"
         repo, _, rest = url.removeprefix(f"{API}/IntroSDA-2026/").partition("/")
-        if repo == "totals-group-2":
+        if repo == "limits-group-2":
             raise GitHubError("GitHub answered 403 Forbidden", 403)
         if repo in readmes and not rest:
             return {"name": repo}, None
@@ -89,29 +96,64 @@ def rows(sheet):
     return [list(row) for row in sheet.iter_rows(values_only=True)]
 
 
-def test_points_go_into_totals_and_a_sheet_per_assignment(points_course, capsys):
+def test_points_go_into_the_grading_sheet_and_a_sheet_per_assignment(
+    points_course, capsys
+):
     course, _ = points_course
     output = course / "points.xlsx"
     args = ["points", "--output", str(output), "--course", str(course)]
     assert cli.main(args) == 1
     assert capsys.readouterr().out == (
-        "Exercise-1: 1 read, 1 to check, 1 no grading\n"
+        "Exercise-1 (Ex1): 1 read, 1 to check, 1 no grading\n"
         "  bob: not filled: Problem 2, total\n"
         "  carol: no README.md\n"
-        "Exercise-2: 1 read, 1 no grading, 1 no repo\n"
+        "Exercise-2 (Ex2): 1 read, 1 no grading, 1 no repo\n"
         "  bob: no repo\n"
         "  carol: no grading\n"
-        "Totals: 1 read, 1 failed\n"
+        "Exercise-3 (Ex3): no points in grader.toml\n"
+        "Limits: 1 read, 1 failed\n"
         "  group-2: failed: GitHub answered 403 Forbidden\n"
         f"Wrote {output}\n"
     )
     workbook = load_workbook(output)
-    assert workbook.sheetnames == ["Totals", "Exercise-1", "Exercise-2", "Totals (2)"]
-    assert rows(workbook["Totals"]) == [
-        ["user", "Examiner", "Exercise-1", "Exercise-2", "Check"],
-        ["alice", "Emma", 19, 4, None],
-        ["bob", "Emma", None, None, "Exercise-1, Exercise-2"],
-        ["carol", "Alvina", None, None, "Exercise-1, Exercise-2"],
+    assert workbook.sheetnames == [
+        "Grading",
+        "Limits",
+        "Exercise-1",
+        "Exercise-2",
+        "Limits (2)",
+    ]
+    # user, Examiner, Comments / Requires Checking?, Ex1, Ex2, Ex3, Exercises Total
+    grading = [[r[0], *r[3:8], r[9]] for r in rows(workbook["Grading"])]
+    assert grading == [
+        [
+            "user",
+            "Examiner",
+            "Comments / Requires Checking?",
+            "Ex1",
+            "Ex2",
+            "Ex3",
+            "Exercises Total",
+        ],
+        ["alice", "Emma", None, 19, 4, None, "=SUM(F2:H2)"],
+        [
+            "bob",
+            "Emma",
+            "Exercise-1: not filled: Problem 2, total; Exercise-2: no repo",
+            None,
+            None,
+            None,
+            "=SUM(F3:H3)",
+        ],
+        [
+            "carol",
+            "Alvina",
+            "Exercise-1: no README.md; Exercise-2: no grading",
+            None,
+            None,
+            None,
+            "=SUM(F4:H4)",
+        ],
     ]
     assert rows(workbook["Exercise-1"]) == [
         ["user", "Examiner", "Problem 1", "Problem 2", "Total", "Check"],
@@ -124,7 +166,7 @@ def test_points_go_into_totals_and_a_sheet_per_assignment(points_course, capsys)
         ["alice", "Emma", 4, 4, None],
     ]
     assert workbook["Exercise-2"]["C1"].data_type == "s"
-    assert rows(workbook["Totals (2)"]) == [
+    assert rows(workbook["Limits (2)"]) == [
         ["team", "Report", "Total", "Check"],
         ["group-1", 9, 9, None],
         ["group-2", None, None, "failed: GitHub answered 403 Forbidden"],
@@ -135,7 +177,17 @@ def test_points_go_into_totals_and_a_sheet_per_assignment(points_course, capsys)
     ("settings", "options", "message"),
     [
         (SETTINGS, ["Exercise-3"], "no points in grader.toml for Exercise-3"),
-        (SETTINGS.split("[")[0], [], "no assignment in grader.toml has points"),
+        (
+            re.sub(r"(?m)^points = .*$", "", SETTINGS),
+            [],
+            "no assignment in grader.toml has points",
+        ),
+        (SETTINGS.split("[grading_sheet]")[0], [], "has no [grading_sheet] table"),
+        (
+            SETTINGS.replace(", Ex3 = 10", ""),
+            [],
+            "grader.toml has 3 (Exercise-1, Exercise-2, Exercise-3) for 2 columns",
+        ),
         (SETTINGS, ["--output", "points.xlsx"], "points.xlsx exists already"),
         (SETTINGS, ["--output", "nowhere/points.xlsx"], "no folder nowhere"),
         (SETTINGS, [], "needs a GitHub login"),

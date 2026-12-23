@@ -89,9 +89,10 @@ Run the commands in the course folder.
 - [ ] `grader status Exercise-1 --grader Emma` shows Alice and Bob as
   `up to date`.
 - [ ] `grader points Exercise-1 --output points.xlsx` lists Carol under
-  `no repo` and writes `points.xlsx`. Its `Totals` sheet holds the totals you
-  filled in for Alice and Bob, and its `Exercise-1` sheet each problem's
-  points.
+  `no repo` and writes `points.xlsx`. Its first sheet holds the totals you
+  filled in for Alice and Bob under `Ex1`, and `Exercise-1: no repo` for Carol
+  under `Comments / Requires Checking?`. Its `Exercise-1` sheet holds each
+  problem's points.
 - [ ] Open the spreadsheet written during the setup. `Examiner` shows Emma for
   Alice, Bob and Carol. Enter points in the exercise's column of Alice's row and
   `Yes` under `Feedback given`: `Exercises Total`, `Total points` and

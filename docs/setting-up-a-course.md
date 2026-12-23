@@ -144,7 +144,7 @@ assistants get the changes with `git pull`.
    [A grading round](../README.md#a-grading-round).
 
 5. Once the assistants have pushed their feedback, collect the points from the
-   students' READMEs into a spreadsheet with `grader points` (see
+   students' READMEs into a grading spreadsheet with `grader points` (see
    [Collecting the points from the READMEs](#collecting-the-points-from-the-readmes)).
 
 ## Check the settings against GitHub
@@ -419,14 +419,15 @@ by hand.
 
 `grader points` reads the points that the assistants wrote into the grading
 templates of the students' READMEs on GitHub, and writes them into a new
-spreadsheet. In the course folder:
+grading spreadsheet. It needs the `[grading_sheet]` table of
+[The grading spreadsheet](#the-grading-spreadsheet). In the course folder:
 
 ```
 grader points --output points-2026-12-01.xlsx
 ```
 
-It reads every assignment that has `points` in `grader.toml`. To read only
-some, name them, as in `grader points Exercise-1 --output points-1.xlsx`;
+It reads every assignment that has `points` in `grader.toml` and lists the
+others as `no points in grader.toml`. To read only some, name them, as in `grader points Exercise-1 --output points-1.xlsx`;
 `--grader` and `--student` select students as in the other commands. The
 spreadsheet must not exist yet.
 
@@ -437,13 +438,18 @@ token in `GH_TOKEN`.
 
 The spreadsheet has these sheets:
 
-- `Totals` has a row per student in roster order, the assistant under
-  `Examiner`, each assignment's total, and under `Check` the assignments that
-  need a look. Without `--grader` and `--student`, and without `grader` in
-  `grader.toml`, its rows are in the order of the grading spreadsheet as
-  `grader grading-sheet` wrote it, so an assignment's column can be copied into
-  the exercise's column there.
-- Each assignment has a sheet with every problem's points, the total, and
+- The two sheets that `grader grading-sheet` writes, with a row for every
+  student in roster order. The individual assignments take the exercise
+  columns in their order in `grader.toml`: the first one `Ex1`, the second
+  `Ex2`, and so on. `grader points` prints each assignment with its column,
+  such as `Exercise-1 (Ex1)`, and refuses to run when there are more
+  individual assignments than exercise columns. A student's total for the
+  assignment is in its column, and under `Comments / Requires Checking?` is
+  what needs a look, such as `Exercise-1: no repo`. Students left out by
+  `--grader` or `--student` have empty cells. The rows are those of the grading
+  spreadsheet that `grader grading-sheet` wrote from the same roster, so the
+  exercise columns can be copied into it as one block.
+- Each assignment read has a sheet with every problem's points, the total, and
   under `Check` what needs a look:
   - `not filled: Problem 2, total`: these lines are still as the template
     wrote them;
@@ -456,7 +462,8 @@ The spreadsheet has these sheets:
   - `no repo`: the student has not accepted the assignment, or you cannot see
     the repository.
 
-  A group assignment's sheet has a row per team, and `Totals` leaves it out.
+  A group assignment's sheet has a row per team, and the grading spreadsheet
+  leaves it out.
 
 The points come from the last grading template in the README: the number
 written into each problem's line and the total line, such as `7` in
