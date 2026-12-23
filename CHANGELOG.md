@@ -38,6 +38,9 @@ AaltoGIS/gradertools.
   for the totals and the grade, and a sheet of grade limits; `--assistant`
   splits the students between the assistants, in the spreadsheet and in the
   roster's `grader` column.
+- `grader names` fills in the students' first and last names in a copy of a
+  grading spreadsheet from a chat in which they gave their names and GitHub
+  usernames, and lists the students without a name and the names to check.
 - `grader points` collects the points of the filled-in grading templates from
   the students' READMEs on GitHub into a new grading spreadsheet: each
   assignment's totals in its exercise column, what needs a look under
