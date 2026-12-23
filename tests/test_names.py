@@ -6,6 +6,7 @@ from openpyxl import Workbook, load_workbook
 
 from classroom_grader import cli
 from classroom_grader.github import API_URL, GitHubError
+from classroom_grader.registered import name_letters
 
 CHAT = """\
 emma.virta  [10:03 AM]
@@ -188,6 +189,85 @@ def test_github_fills_in_the_names_still_missing(github_course, capsys):
     ]
 
 
+def test_registered_names_fill_in_the_usernames_they_clearly_fit(tmp_path, capsys):
+    workbook = Workbook()
+    workbook.active.title = "Grading"
+    workbook.active.append(["user", "Lastname", "Firstname"])
+    for row in [
+        ("bob", "Bergmann", "Bob"),
+        ("bbergmann", None, None),  # fits only Bob, whose name is there already
+        ("hholm77", None, None),
+        ("katiemiler", None, None),
+        ("Ana-DeVries", None, None),
+        ("jvirta", None, None),
+        ("be01", None, None),
+        ("olin", None, None),
+        ("tomtabb", None, None),  # Tom's row of the list has a tab
+        ("gina", None, None),
+        ("ginagreen", None, None),
+    ]:
+        workbook.active.append(row)
+    workbook.save(tmp_path / "grading.xlsx")
+    registered = Workbook()
+    registered.active.append(["SUKUNIMI", "ETUNIMET"])
+    for row in [
+        ("Bergmann", "Bob"),
+        ("Holm", "Hank"),
+        ("Miller", "Katie"),
+        ("De Vries", "Ana Sofia"),
+        ("Virta", "Jaana"),
+        ("Virta", "Juho"),
+        ("Green", "Gina"),
+        ("Lind", "Oskar"),
+        ("Tabb", "Tom\tTim"),
+        ("Example", "Erin"),
+    ]:
+        registered.active.append(row)
+    registered.save(tmp_path / "registered.xlsx")
+    # A chat name for Bob's filled-in row is kept out; Oskar stays a candidate.
+    (tmp_path / "chat.md").write_text("Oskar Lind, bob\n", encoding="utf-8")
+    output = tmp_path / "named.xlsx"
+    args = [
+        *("names", str(tmp_path / "grading.xlsx"), "--chat", str(tmp_path / "chat.md")),
+        *("--registered", str(tmp_path / "registered.xlsx"), "--output", str(output)),
+    ]
+    assert cli.main(args) == 0
+    assert capsys.readouterr().out == (
+        "Grading: filled in the names of 4 of 11 students\n"
+        "No name in the chat or in the registration list:\n"
+        "  bbergmann\n"
+        "  jvirta\n"
+        "  be01\n"
+        "  tomtabb\n"
+        "  gina\n"
+        "  ginagreen\n"
+        "Kept the names already in the spreadsheet:\n"
+        "  bob: Bergmann, Bob (the chat: Oskar Lind)\n"
+        "Names from the registration list; check them:\n"
+        "  hholm77: Hank Holm\n"
+        "  katiemiler: Katie Miller\n"
+        "  Ana-DeVries: Ana Sofia De Vries\n"
+        "  olin: Oskar Lind\n"
+        "Unclear in the registration list; not filled in:\n"
+        "  jvirta: Jaana Virta / Juho Virta\n"
+        "  gina: Gina Green\n"
+        "  ginagreen: Gina Green\n"
+        f"Wrote {output}\n"
+    )
+    sheet = load_workbook(output)["Grading"]
+    assert [
+        list(row) for row in sheet.iter_rows(min_row=4, max_row=6, values_only=True)
+    ] == [
+        ["hholm77", "Holm", "Hank"],
+        ["katiemiler", "Miller", "Katie"],
+        ["Ana-DeVries", "De Vries", "Ana Sofia"],
+    ]
+
+
+def test_name_letters_take_accents_off():
+    assert name_letters("Ǿvreås-Ærø, Łukasz 2") == "ovreasaerolukasz"
+
+
 @pytest.mark.parametrize(
     ("change", "message"),
     [
@@ -195,9 +275,10 @@ def test_github_fills_in_the_names_still_missing(github_course, capsys):
         ("no Firstname", "has no column Firstname in its first row"),
         ("not a workbook", "is not an Excel workbook"),
         ("macro workbook", "is not an Excel workbook (.xlsx)"),
-        ("no source", "grader names needs --chat, --github or both"),
+        ("no source", "grader names needs --chat, --github or --registered"),
         ("group assignment", "Exercise-6 is a group assignment"),
         ("no GitHub login", "grader names --github reads commits through the GitHub"),
+        ("registered without names", "needs a last name column (lastname, last name"),
     ],
 )
 def test_names_are_refused(github_course, monkeypatch, capsys, change, message):
@@ -214,6 +295,11 @@ def test_names_are_refused(github_course, monkeypatch, capsys, change, message):
         monkeypatch.delenv("GITHUB_TOKEN", raising=False)
         no_cli = [sys.executable, "-c", "raise SystemExit(1)"]
         monkeypatch.setattr("classroom_grader.github.GH_TOKEN_COMMAND", no_cli)
+    elif change == "registered without names":
+        registered = Workbook()
+        registered.active.append(["Name", "Email"])
+        registered.save(spreadsheet.parent / "registered.xlsx")
+        sources += ["--registered", str(spreadsheet.parent / "registered.xlsx")]
     elif change == "output exists":
         output.write_bytes(b"")
     elif change == "no Firstname":

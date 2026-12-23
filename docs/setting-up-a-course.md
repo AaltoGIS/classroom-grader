@@ -415,7 +415,7 @@ roster afterwards. If the roster names graders already, `--assistant` is
 refused; a student who joins later is added to the spreadsheet and the roster
 by hand.
 
-## The students' names from a chat or GitHub
+## The students' names
 
 The `Lastname` and `Firstname` columns of the grading spreadsheet start empty.
 If the students posted their names and GitHub usernames in a chat, such as a
@@ -466,6 +466,27 @@ These names are what the students set in git or on GitHub, so they may be
 nicknames or lack accents: `grader names` lists each of them with where it
 came from, for you to check. The chat's names always win, and the students for
 whom GitHub could not be read are listed apart.
+
+The names still missing can come from the list of registered students, such
+as an export from Sisu, by the usernames that hint at them:
+
+```
+grader names grading-2026-names.xlsx --registered Registered_students.xlsx --output grading-2026-names-2.xlsx
+```
+
+The first sheet of the list needs a row of column names with a last name column
+(`Lastname`, `Last name`, `Surname` or `Sukunimi`) and a first name column
+(`Firstname`, `First name`, `First names`, `Etunimet` or `Etunimi`). Students
+whose names are in the grading spreadsheet already are left out of it. A
+username fits a registered student when its letters, accents and case ignored,
+are the starts of the student's names in any order, such as `HHolm77` for Hank
+Holm or `katiemil` for Katie Miller, or when it resembles a first name and the
+last name joined, as a mistyped username does. A name is filled in only when
+the username clearly fits one student better than any other and no other
+username fits that student; the registered last name and all first names are
+written as they are. `grader names` lists each filled-in name for checking, and
+the unclear usernames with the students they fit. `--registered` also works
+together with `--chat` and `--github`; it fills in last.
 
 The copy is written anew, so anything that openpyxl cannot read, such as
 pictures and charts, is not in it.
