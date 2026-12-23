@@ -42,10 +42,20 @@ def add_course_options(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def add_repo_options(parser: argparse.ArgumentParser) -> None:
-    """Add the assignments, the course options and ``--jobs`` to a command's parser."""
+def add_repo_options(
+    parser: argparse.ArgumentParser, default_assignments: str | None = None
+) -> None:
+    """Add the assignments, the course options and ``--jobs`` to a command's parser.
+
+    With ``default_assignments``, which says what is handled when no assignment
+    is named, the assignments may be left out.
+    """
     parser.add_argument(
-        "assignments", nargs="+", metavar="ASSIGNMENT", help="assignment in grader.toml"
+        "assignments",
+        nargs="*" if default_assignments else "+",
+        metavar="ASSIGNMENT",
+        help="assignment in grader.toml"
+        + (f" (default: {default_assignments})" if default_assignments else ""),
     )
     add_course_options(parser)
     parser.add_argument(
@@ -76,7 +86,19 @@ def open_course(args: argparse.Namespace) -> tuple[Settings, list[Student]]:
 def open_assignments(
     args: argparse.Namespace,
 ) -> tuple[Settings, list[tuple[Assignment, list[str]]]]:
-    """Load the settings and, per named assignment, the students or teams to handle.
+    """Load the settings and the roster; select the students or teams to handle.
+
+    ``select_owners`` says how they are selected.
+    """
+    settings = course_settings(args)
+    roster = load_roster(settings.roster, settings.username_column)
+    return settings, select_owners(settings, roster, args)
+
+
+def select_owners(
+    settings: Settings, roster: Roster, args: argparse.Namespace
+) -> list[tuple[Assignment, list[str]]]:
+    """Return, per named assignment, the students or teams to handle.
 
     An individual assignment gets the roster's students (of ``--grader``); a
     group assignment gets the teams whose repositories are on GitHub, whatever
@@ -85,9 +107,7 @@ def open_assignments(
     matches none of them is an error, and so is a team whose folder would be a
     roster student's.
     """
-    settings = course_settings(args)
     assignments = select_assignments(settings, args.assignments)
-    roster = load_roster(settings.roster, settings.username_column)
     students = []
     if any(assignment.type != "group" for assignment in assignments):
         grader = args.grader or settings.grader
@@ -120,7 +140,7 @@ def open_assignments(
     found = {name.casefold() for _, names in selection for name in names}
     if unknown := [name for name in args.student or () if name.casefold() not in found]:
         raise GraderError(f"no selected student or team is called {', '.join(unknown)}")
-    return settings, selection
+    return selection
 
 
 def select_assignments(settings: Settings, names: Sequence[str]) -> list[Assignment]:

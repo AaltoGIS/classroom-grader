@@ -147,7 +147,8 @@ deadline = 2026-11-13T23:59:00+02:00
             + "[assignments.Ex-1]\n"
             + 'prefix = "ex1"\ntype = "team"\nrepo_prefix = "ex 1"\n'
             + 'source_repo = "Ex-1"\ndeadline = 2026-11-13T23:59:00\n'
-            + '[assignments.Ex-2]\ndeadline = "2026-11-13"\n',
+            + '[assignments.Ex-2]\ndeadline = "2026-11-13"\n'
+            + 'points = { "Task A" = 5, taska = 6 }\n',
             [
                 "assignments.Ex-1.prefix: unknown setting",
                 "assignments.Ex-1.type: must be one of individual, group",
@@ -156,6 +157,8 @@ deadline = 2026-11-13T23:59:00+02:00
                 "assignments.Ex-1.deadline: add a time zone, such as +02:00",
                 "assignments.Ex-2.deadline: must be a date and time with a time "
                 "zone, such as 2026-11-13T23:59:00+02:00",
+                "assignments.Ex-2.points: each problem needs a name that differs "
+                "from the others in more than spaces and capital letters",
             ],
         ),
         (

@@ -1,11 +1,17 @@
 import os
+from decimal import Decimal
 
 import pytest
 
 from classroom_grader import cli
 from classroom_grader.settings import load_settings
 from classroom_grader.table import format_table
-from classroom_grader.template import grading_template, template_text, unfilled_points
+from classroom_grader.template import (
+    grading_template,
+    read_points,
+    template_text,
+    unfilled_points,
+)
 
 SETTINGS = """\
 organization = "IntroSDA-2026"
@@ -31,6 +37,14 @@ Comments:
 
 Good job!
 """
+# More digits than Python turns into text from a whole number by default.
+BIG = "1" * 5000
+FILLED = (
+    TEMPLATE.replace(": /8", ": 7/8")
+    .replace(": /11", ": 10/11")
+    .replace(": /1 ", ": 1/1 ")
+    .replace(": /20", ": 18/20")
+)
 WHEN = "2026-11-10T12:00:00+02:00"
 BOT = "github-classroom[bot]"
 
@@ -166,6 +180,67 @@ comment = "Thank you for the valuable feedback! \U0001f642"
     readme.write_text(text.replace("___ of 5", "4 of 5"), encoding="utf-8")
     text = template_text(settings, folder)
     assert unfilled_points(settings, assignment, text) == ["Task 2", "total"]
+
+
+@pytest.mark.parametrize(
+    ("text", "problems", "total", "notes"),
+    [
+        (f"# Exercise 1\n\n{FILLED}", (7, 10, 1), 18, ()),
+        (
+            "## Grading\n-  problem 1 : 7,5 / 8 Points\n- Problem 2:10 /11 points\n"
+            "- Problem 3: 0/1 points\n**Total: 17.5/20 points**\n",
+            ("7.5", 10, 0),
+            "17.5",
+            (),
+        ),
+        (
+            FILLED.replace(": 18/20", ": /20"),
+            (7, 10, 1),
+            18,
+            ("not filled: total",),
+        ),
+        (
+            FILLED.replace("7/8", f"{BIG}/8").replace("10/11", "x/11"),
+            (BIG, None, 1),
+            18,
+            (f"Problem 1: {BIG} is more than 8", "Problem 2: 'x' is not a number"),
+        ),
+        (
+            FILLED.replace("18/20", "19/20"),
+            (7, 10, 1),
+            19,
+            ("total 19 is not the sum 18",),
+        ),
+        (
+            FILLED.replace("- Problem 1: 7", "- Problem 1: /8 points\n- Problem 1: 7"),
+            (7, 10, 1),
+            18,
+            (),
+        ),
+        (
+            FILLED
+            + TEMPLATE.replace(": /8", ": 8/8").replace("Problem 3:", "Problem 31:"),
+            (8, None, None),
+            None,
+            ("not filled: Problem 2, total", "not found: Problem 3"),
+        ),
+        ("# Exercise 1\n**Total: 18/20 points**\n", None, None, None),
+    ],
+)
+def test_points_are_read_from_the_last_template(course, text, problems, total, notes):
+    (course / "grader.toml").write_text(SETTINGS, encoding="utf-8")
+    settings = load_settings(course)
+    points = read_points(settings, settings.assignments["Exercise-1"], text)
+    if problems is None:
+        assert points is None
+        return
+    names = ("Problem 1", "Problem 2", "Problem 3")
+    assert points.problems == {
+        name: None if value is None else Decimal(str(value))
+        for name, value in zip(names, problems, strict=True)
+    }
+    assert points.total == (None if total is None else Decimal(str(total)))
+    assert points.notes == notes
 
 
 @pytest.mark.skipif(

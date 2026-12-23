@@ -10,6 +10,7 @@ from classroom_grader import (
     __version__,
     fetch,
     init,
+    points,
     push,
     sheet,
     source,
@@ -36,6 +37,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("template", template.HELP, template.add_arguments, template.run),
     Command("status", status.HELP, status.add_arguments, status.run),
     Command("push", push.HELP, push.add_arguments, push.run),
+    Command("points", points.HELP, points.add_arguments, points.run),
     Command("source", source.HELP, source.add_arguments, source.run),
     Command("grading-sheet", sheet.HELP, sheet.add_arguments, sheet.run),
 )
