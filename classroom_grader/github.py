@@ -86,6 +86,17 @@ def github_token() -> str | None:
     return (result.stdout.strip() or None) if result.returncode == 0 else None
 
 
+def require_token(reads: str) -> str:
+    """Return ``github_token()``; without a token, say that ``reads`` needs a login."""
+    token = github_token()
+    if token is None:
+        raise GraderError(
+            f"{reads} through the GitHub API, which needs a GitHub login: run "
+            "gh auth login, or set GH_TOKEN"
+        )
+    return token
+
+
 def get_json(url: str, token: str | None) -> tuple[Any, str | None]:
     """GET one page of the GitHub API; return its JSON and the next page's URL.
 
@@ -145,6 +156,53 @@ def file_text(owner: str, repo: str, path: str, token: str | None) -> str | None
         f"GitHub sent no readable {path} for {owner}/{repo} (a file over 1 MB "
         "comes without its text)"
     )
+
+
+def commit_author_names(
+    owner: str, repo: str, login: str, token: str | None
+) -> list[str]:
+    """Return the author names in the commits of GitHub user ``login`` in a repo.
+
+    Newest first. A commit counts only when GitHub links its author to
+    ``login``, so the template's commits and other people's commits are left
+    out. A missing repository raises ``GitHubError`` with status 404, an empty
+    one with status 409.
+    """
+    owner, repo, login_query = (
+        urllib.parse.quote(part, safe="") for part in (owner, repo, login)
+    )
+    url: str | None = (
+        f"{API_URL}/repos/{owner}/{repo}/commits?author={login_query}&per_page=100"
+    )
+    names = []
+    while url:
+        page, url = get_json(url, token)
+        for item in page if isinstance(page, list) else []:
+            if not isinstance(item, dict):
+                continue
+            author, commit = item.get("author"), item.get("commit")
+            if not isinstance(author, dict) or not isinstance(commit, dict):
+                continue
+            if str(author.get("login", "")).casefold() != login.casefold():
+                continue
+            git_author = commit.get("author")
+            name = git_author.get("name") if isinstance(git_author, dict) else None
+            if isinstance(name, str):
+                names.append(name)
+    return names
+
+
+def profile_name(login: str, token: str | None) -> str | None:
+    """Return the name in GitHub user ``login``'s profile; None without one."""
+    try:
+        user = urllib.parse.quote(login, safe="")
+        data, _ = get_json(f"{API_URL}/users/{user}", token)
+    except GitHubError as error:
+        if error.status == 404:  # no such user, such as a renamed account
+            return None
+        raise
+    name = data.get("name") if isinstance(data, dict) else None
+    return name if isinstance(name, str) else None
 
 
 def team_names(organization: str, prefix: str) -> list[str]:

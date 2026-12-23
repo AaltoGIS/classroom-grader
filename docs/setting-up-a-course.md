@@ -415,7 +415,7 @@ roster afterwards. If the roster names graders already, `--assistant` is
 refused; a student who joins later is added to the spreadsheet and the roster
 by hand.
 
-## The students' names from a chat
+## The students' names from a chat or GitHub
 
 The `Lastname` and `Firstname` columns of the grading spreadsheet start empty.
 If the students posted their names and GitHub usernames in a chat, such as a
@@ -437,13 +437,35 @@ Slack's lines of sender and time, are skipped. When several lines name the same
 username, the last one counts. The last word of the name goes to `Lastname`,
 the others to `Firstname`. `grader names` then lists:
 
-- the students without a name in the chat;
+- the students without a name in the chat (or on GitHub);
 - the students whose names were in the spreadsheet already and differ from the
   chat; their names are kept;
 - the names of three or more words as they were split, so that you can correct
   a double last name;
 - the lines with a name, a comma and a username that is not in the
   spreadsheet, such as a mistyped username.
+
+For the students the chat leaves without a name, `--github` reads the names
+from their repositories of an assignment, such as the first exercise:
+
+```
+grader names grading-2026.xlsx --chat student_usernames.md --github Exercise-1 --output grading-2026-names.xlsx
+```
+
+`--github` alone, without `--chat`, also works. For each student whose row has
+no name, `grader names` reads the author names of the student's own commits in
+their repository, the name that git puts in each commit and in GitHub's
+`.patch` view. A commit counts only when GitHub links it to the student's
+account, so the template's commits and the assistants' grading commits are left
+out. The name given most often wins. When no commit gives a name of two or more
+words, the name in the student's GitHub profile is used, if it has two or more
+words. Run it in the course folder, or pass `--course`; it needs a GitHub
+login, as `grader points` does.
+
+These names are what the students set in git or on GitHub, so they may be
+nicknames or lack accents: `grader names` lists each of them with where it
+came from, for you to check. The chat's names always win, and the students for
+whom GitHub could not be read are listed apart.
 
 The copy is written anew, so anything that openpyxl cannot read, such as
 pictures and charts, is not in it.
