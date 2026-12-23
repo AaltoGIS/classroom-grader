@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from openpyxl import Workbook
+from openpyxl.utils import quote_sheetname
 from openpyxl.utils.cell import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
@@ -48,6 +49,7 @@ COMMENTS_COLUMN = len(SHEET_FIRST_COLUMNS)
 FIRST_EXERCISE_COLUMN = len(SHEET_FIRST_COLUMNS) + 1
 _SHEET_FORBIDDEN = re.compile(r"[\[\]:*?/\\]")
 _SHEET_MAX_LENGTH = 31
+_LAST_ROW = 1048576  # of a sheet in Excel and LibreOffice
 
 
 @dataclass(frozen=True)
@@ -175,45 +177,76 @@ def points_workbook(
 ) -> Workbook:
     """Return the grading spreadsheet with the totals, and a sheet per assignment.
 
-    Each individual assignment's totals go into its column of ``exercises``, and
-    what needs a look into the comments column. The assignment sheets give each
-    problem's points.
+    The assignment sheets give each problem's points and a Total that sums
+    them once every problem has points. Each individual assignment's column of
+    ``exercises`` looks up the student's Total in its sheet, so points changed
+    by hand count there too; what needs a look goes into the comments column.
     """
     workbook = grading_workbook(spec, students)
     sheet = workbook[spec.name]
     rows = {s.username.casefold(): row for row, s in enumerate(students, start=2)}
     graders = {s.username.casefold(): s.grader for s in students}
+    taken = {spec.name.casefold(), LIMITS_SHEET.casefold()}
+    titles = [_sheet_title(assignment.name, taken) for assignment, _ in collected]
     comments: dict[int, list[str]] = {}
-    for assignment, results in collected:
+    for (assignment, results), title in zip(collected, titles, strict=True):
         if assignment.name not in exercises:
             continue
         column = FIRST_EXERCISE_COLUMN + list(spec.exercises).index(
             exercises[assignment.name]
         )
+        total = get_column_letter(_total_column(assignment))
+        for row in rows.values():
+            sheet.cell(row, column, _total_lookup(title, total, row))
         for r in results:
-            row = rows[r.student.casefold()]
-            if r.points:
-                sheet.cell(row, column, r.points.total)
             if r.check:
+                row = rows[r.student.casefold()]
                 comments.setdefault(row, []).append(f"{assignment.name}: {r.check}")
     for row, notes in comments.items():
         sheet.cell(row, COMMENTS_COLUMN, "; ".join(notes)).data_type = "s"
-    taken = {spec.name.casefold(), LIMITS_SHEET.casefold()}
-    for assignment, results in collected:
-        sheet = workbook.create_sheet(_sheet_title(assignment.name, taken))
+    for (assignment, results), title in zip(collected, titles, strict=True):
+        sheet = workbook.create_sheet(title)
         group = assignment.type == "group"
         owner = ["team"] if group else ["user", "Examiner"]
         _append_row(sheet, [*owner, *assignment.points, "Total", "Check"])
+        total = _total_column(assignment)
+        first, last = (get_column_letter(n) for n in (len(owner) + 1, total - 1))
         for r in results:
             who = (
                 [r.student] if group else [r.student, graders.get(r.student.casefold())]
             )
             problems = r.points.problems if r.points else {}
             points = [problems.get(problem) for problem in assignment.points]
-            total = r.points.total if r.points else None
-            _append_row(sheet, [*who, *points, total, r.check or None])
+            _append_row(sheet, [*who, *points, None, r.check or None])
+            row = sheet.max_row
+            cells = f"{first}{row}:{last}{row}"
+            count = len(assignment.points)
+            sheet.cell(row, total, f'=IF(COUNT({cells})<{count},"",SUM({cells}))')
         _style_header(sheet)
     return workbook
+
+
+def _total_column(assignment: Assignment) -> int:
+    """Return the number of the Total column in ``assignment``'s sheet.
+
+    The owner's columns, team or user and Examiner, come before the problems.
+    """
+    owners = 1 if assignment.type == "group" else 2
+    return owners + len(assignment.points) + 1
+
+
+def _total_lookup(title: str, total: str, row: int) -> str:
+    """Return a formula that gives a student's Total from sheet ``title``.
+
+    The student is the user in column A of ``row``; their Total is in column
+    ``total`` of their row in ``title``. Empty without such a row or Total.
+    """
+    sheet = quote_sheetname(title)
+    # From row 2, so that a username "user" does not find the column names.
+    totals = f"{sheet}!${total}$2:${total}${_LAST_ROW}"
+    users = f"{sheet}!$A$2:$A${_LAST_ROW}"
+    found = f"INDEX({totals},MATCH($A{row},{users},0))"
+    return f'=IFERROR(IF({found}="","",{found}),"")'
 
 
 def _append_row(sheet: Worksheet, values: list[Any]) -> None:

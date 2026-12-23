@@ -257,6 +257,8 @@ def read_points(
             total = added
         elif total != added:
             notes.append(f"total {_number(total)} is not the sum {_number(added)}")
+    elif total is not None:
+        notes.append(f"total {_number(total)} without the points of every problem")
     return TemplatePoints(problems, total, tuple(notes))
 
 

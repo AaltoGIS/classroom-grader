@@ -203,7 +203,11 @@ comment = "Thank you for the valuable feedback! \U0001f642"
             FILLED.replace("7/8", f"{BIG}/8").replace("10/11", "x/11"),
             (BIG, None, 1),
             18,
-            (f"Problem 1: {BIG} is more than 8", "Problem 2: 'x' is not a number"),
+            (
+                f"Problem 1: {BIG} is more than 8",
+                "Problem 2: 'x' is not a number",
+                "total 18 without the points of every problem",
+            ),
         ),
         (
             FILLED.replace("18/20", "19/20"),

@@ -56,7 +56,9 @@ AaltoGIS/gradertools.
   the students' READMEs on GitHub into a new grading spreadsheet: each
   assignment's totals in its exercise column, what needs a look under
   `Comments / Requires Checking?`, and a sheet per assignment with each
-  problem's points.
+  problem's points. The totals are formulas: a sheet's `Total` sums its
+  problems, and the exercise columns take each student's `Total`, so points
+  corrected by hand count everywhere.
 - One grading environment for Introduction to Spatial Data Analysis and
   Sustainability GIS, a guide for course assistants in the README, a guide
   for teachers on setting up a course, and a checklist for a trial run before
