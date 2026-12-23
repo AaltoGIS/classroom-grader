@@ -194,6 +194,18 @@ def grading_workbook(spec: GradingSheet, students: list[Student]) -> Workbook:
     return workbook
 
 
+def header_columns(sheet: Worksheet) -> dict[str, int]:
+    """Return the column numbers of ``sheet``'s first row by name.
+
+    The names are casefolded, with their spaces collapsed.
+    """
+    return {
+        " ".join(str(cell.value).split()).casefold(): cell.column
+        for cell in sheet[1]
+        if cell.value is not None
+    }
+
+
 def _cell_name(column: int, row: int) -> str:
     """Return the name of a cell, such as ``F2``."""
     return f"{get_column_letter(column)}{row}"
