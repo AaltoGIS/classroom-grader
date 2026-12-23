@@ -12,6 +12,14 @@ class GraderError(Exception):
     """A problem the user can fix; ``grader`` reports it without a traceback."""
 
 
+def check_new_path(path: Path) -> None:
+    """Raise ``GraderError`` when ``path`` exists, even as a link, or has no folder."""
+    if os.path.lexists(path):
+        raise GraderError(f"{path} exists already")
+    if not path.parent.is_dir():
+        raise GraderError(f"no folder {path.parent} for {path}")
+
+
 def write_new(path: Path, content: bytes) -> None:
     """Write ``content`` to a new file; refuse when ``path`` exists, even as a link."""
     try:

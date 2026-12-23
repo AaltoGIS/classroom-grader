@@ -2,7 +2,6 @@
 
 import argparse
 import io
-import os
 import re
 from dataclasses import dataclass
 from functools import partial
@@ -13,7 +12,7 @@ from openpyxl import Workbook
 from openpyxl.utils.cell import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
-from classroom_grader import GraderError, write_new
+from classroom_grader import GraderError, check_new_path, write_new
 from classroom_grader.course import (
     add_repo_options,
     course_settings,
@@ -75,10 +74,7 @@ def run(args: argparse.Namespace) -> int:
     Without assignment names, read every assignment with points in grader.toml
     and list the others. Return 1 when a README could not be read.
     """
-    if os.path.lexists(args.output):
-        raise GraderError(f"{args.output} exists already")
-    if not args.output.parent.is_dir():
-        raise GraderError(f"no folder {args.output.parent} for {args.output}")
+    check_new_path(args.output)
     settings = course_settings(args)
     spec = settings.grading_sheet
     if spec is None:

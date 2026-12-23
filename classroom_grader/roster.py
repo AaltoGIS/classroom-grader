@@ -16,7 +16,7 @@ GRADER_COLUMN = "grader"
 ROLE_COLUMN = "role"
 STUDENT_ROLE = "student"
 # GitHub usernames, plus the underscore of Enterprise managed-user names.
-_USERNAME = re.compile(r"[A-Za-z0-9_-]+")
+USERNAME = re.compile(r"[A-Za-z0-9_-]+")
 
 
 @dataclass(frozen=True)
@@ -63,7 +63,7 @@ def read_roster(path: Path, username_column: str | None = None) -> Roster:
     duplicates: list[str] = []
     invalid: list[str] = []
     for number, row, username, first in _student_rows(path, table, username_column):
-        if not _USERNAME.fullmatch(username):
+        if not USERNAME.fullmatch(username):
             invalid.append(f"row {number}: {username!r}")
         elif not first:
             duplicates.append(username)
@@ -167,7 +167,7 @@ def roster_with_graders(
 
 def _read_csv(path: Path) -> _CsvFile:
     """Read a roster's rows, guessing its encoding, separator and line endings."""
-    text, encoding = _decode(path.read_bytes())
+    text, encoding = decode_text(path.read_bytes())
     delimiter = _delimiter(text)
     # newline="" keeps each line's ending, so rows can end at CR, LF or CRLF.
     lines = io.StringIO(text, newline="").readlines()
@@ -219,8 +219,8 @@ def _username_index(path: Path, header: list[str], username_column: str | None) 
     return index
 
 
-def _decode(data: bytes) -> tuple[str, str]:
-    """Decode a roster as UTF-8 (with or without a BOM), else as Windows-1252.
+def decode_text(data: bytes) -> tuple[str, str]:
+    """Decode a text file as UTF-8 (with or without a BOM), else as Windows-1252.
 
     Return the text and the encoding that decoded it.
     """
