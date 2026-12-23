@@ -486,7 +486,27 @@ the username clearly fits one student better than any other and no other
 username fits that student; the registered last name and all first names are
 written as they are. `grader names` lists each filled-in name for checking, and
 the unclear usernames with the students they fit. `--registered` also works
-together with `--chat` and `--github`; it fills in last.
+together with `--chat` and `--github`; it fills in after them.
+
+As a last resort, `--files` looks for the registered names in the files of
+the students still without a name, such as the PDF of their exercise:
+
+```
+grader names grading-2026-names-2.xlsx --registered Registered_students.xlsx --files Exercise-1 --files Exercise-2 --output grading-2026-names-3.xlsx
+```
+
+For each of these students, `grader names` first clones or updates their
+repository of each named assignment into `submitted/`, as `grader fetch` does,
+and then reads the PDFs (the first 50 pages), notebooks, Markdown, `.txt` and
+`.py` files that git tracks there, not files that grading left in the folder. A registered student who is not in the spreadsheet yet is found
+where the words of their last name stand next to one of their first names, in
+either order (`Ana Sofia De Vries` or `De Vries, Ana`), accents and case
+ignored. The name is filled in when a student's files give exactly one such
+name and no other student's files give the same one; each is listed with the
+file it came from, for checking. Files that give several names are listed, and
+so are the repositories that are missing or could not be fetched. Reading PDFs
+needs pypdf, which a new installation has; after an update with `--no-deps`,
+install it once with `pip install pypdf`.
 
 The copy is written anew, so anything that openpyxl cannot read, such as
 pictures and charts, is not in it.

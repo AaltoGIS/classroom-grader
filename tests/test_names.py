@@ -1,3 +1,4 @@
+import json
 import sys
 import zipfile
 
@@ -264,6 +265,118 @@ def test_registered_names_fill_in_the_usernames_they_clearly_fit(tmp_path, capsy
     ]
 
 
+def pdf_with_text(text):
+    """Return a one-page PDF that shows ``text``."""
+    stream = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET".encode()
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+        b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream),
+    ]
+    pdf, offsets = b"%PDF-1.4\n", []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(pdf))
+        pdf += b"%d 0 obj\n%s\nendobj\n" % (number, body)
+    xref = len(pdf)
+    pdf += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    pdf += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    trailer = b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n"
+    return pdf + trailer % (len(objects) + 1, xref)
+
+
+def test_files_give_the_registered_names_still_missing(
+    course, github, monkeypatch, capsys
+):
+    (course / "grader.toml").write_text(
+        SETTINGS + "\n[assignments.Exercise-2]\n", encoding="utf-8"
+    )
+    monkeypatch.chdir(course)
+    when = "2026-11-10T12:00:00+02:00"
+    template = {"README.md": "# Exercise\n\nBy Emma Virta, the teacher\n"}
+    work = github.create("exercise-1-xq1")
+    (work / "report.pdf").write_bytes(pdf_with_text("Hank Holm and Bob Bergmann"))
+    github.push("exercise-1-xq1", template, "xq1", when)
+    notebook = {"cells": [{"cell_type": "markdown", "source": ["DE VRIES,\n", "Ana"]}]}
+    files = {**template, "work.ipynb": json.dumps(notebook)}
+    github.push("exercise-2-zz9", files, "zz9", when)
+    files = {**template, "notes.md": "Gina Green and Oskar Lind\n"}
+    github.push("exercise-1-pair7", files, "pair7", when)
+    github.push("exercise-2-pair7", template, "pair7", when)
+    files = {**template, "notes.md": "Thanks to Oskar Lind\n"}  # pair7 names him too
+    github.push("exercise-1-solo3", files, "solo3", when)
+    target = course.parent / "link-target.txt"  # a link whose target is a name
+    target.write_text("Gina Green", encoding="utf-8")
+    work = github.create("exercise-1-solo3")
+    blob = github.git("hash-object", "-w", str(target), cwd=work).strip()
+    github.git(
+        "update-index", "--add", "--cacheinfo", f"120000,{blob},link.md", cwd=work
+    )
+    github.git("commit", "--quiet", "-m", "Add a link", cwd=work)
+    github.git("push", "--quiet", "origin", "HEAD:main", cwd=work)
+    # A clone made before, with the link as a file holding its target (as on
+    # Windows) and grading notes that git does not track.
+    clone = course / "submitted" / "solo3" / "Exercise-1"
+    url = f"{github.root}/IntroSDA-2026/exercise-1-solo3.git"
+    github.git("clone", "--quiet", "-c", "core.symlinks=false", url, str(clone))
+    (clone / "grading-notes.md").write_text("Gina Green\n", encoding="utf-8")
+    workbook = Workbook()
+    workbook.active.title = "Grading"
+    for row in [
+        ("user", "Lastname", "Firstname"),
+        ("bob", "Bergmann", "Bob"),
+        ("xq1", None, None),
+        ("zz9", None, None),
+        ("pair7", None, None),
+        ("solo3", None, None),
+    ]:
+        workbook.active.append(row)
+    workbook.save(course / "grading.xlsx")
+    registered = Workbook()
+    for row in [
+        ("Lastname", "Firstname"),
+        ("Bergmann", "Bob"),
+        ("Holm", "Hank"),
+        ("De Vries", "Ana Sofia"),
+        ("Green", "Gina"),
+        ("Lind", "Oskar"),
+    ]:
+        registered.active.append(row)
+    registered.save(course / "registered.xlsx")
+    args = [
+        *("names", "grading.xlsx", "--registered", "registered.xlsx"),
+        *("--files", "Exercise-1", "--files", "Exercise-2", "--output", "named.xlsx"),
+    ]
+    assert cli.main(args) == 0
+    assert capsys.readouterr().out == (
+        "Grading: filled in the names of 2 of 5 students\n"
+        "No name in the registration list or in the students' files:\n"
+        "  pair7\n"
+        "  solo3\n"
+        "Names from the students' files; check them:\n"
+        "  xq1: Hank Holm (Exercise-1: report.pdf)\n"
+        "  zz9: Ana Sofia De Vries (Exercise-2: work.ipynb)\n"
+        "Several registered names in the students' files; not filled in:\n"
+        "  pair7: Gina Green / Oskar Lind\n"
+        "  solo3: Oskar Lind\n"
+        "Repositories not searched:\n"
+        "  xq1: Exercise-2: no repo\n"
+        "  zz9: Exercise-1: no repo\n"
+        "  solo3: Exercise-2: no repo\n"
+        "Wrote named.xlsx\n"
+    )
+    sheet = load_workbook(course / "named.xlsx")["Grading"]
+    assert [list(row) for row in sheet.iter_rows(min_row=3, values_only=True)] == [
+        ["xq1", "Holm", "Hank"],
+        ["zz9", "De Vries", "Ana Sofia"],
+        ["pair7", None, None],
+        ["solo3", None, None],
+    ]
+    assert (course / "submitted" / "xq1" / "Exercise-1" / "report.pdf").exists()
+
+
 def test_name_letters_take_accents_off():
     assert name_letters("Ǿvreås-Ærø, Łukasz 2") == "ovreasaerolukasz"
 
@@ -279,6 +392,8 @@ def test_name_letters_take_accents_off():
         ("group assignment", "Exercise-6 is a group assignment"),
         ("no GitHub login", "grader names --github reads commits through the GitHub"),
         ("registered without names", "needs a last name column (lastname, last name"),
+        ("files without registered", "grader names --files needs --registered"),
+        ("no PDF reader", "reading the students' PDFs needs pypdf"),
     ],
 )
 def test_names_are_refused(github_course, monkeypatch, capsys, change, message):
@@ -295,6 +410,15 @@ def test_names_are_refused(github_course, monkeypatch, capsys, change, message):
         monkeypatch.delenv("GITHUB_TOKEN", raising=False)
         no_cli = [sys.executable, "-c", "raise SystemExit(1)"]
         monkeypatch.setattr("classroom_grader.github.GH_TOKEN_COMMAND", no_cli)
+    elif change == "files without registered":
+        sources += ["--files", "Exercise-1"]
+    elif change == "no PDF reader":
+        registered = Workbook()
+        registered.active.append(["Lastname", "Firstname"])
+        registered.save(spreadsheet.parent / "registered.xlsx")
+        sources += ["--registered", str(spreadsheet.parent / "registered.xlsx")]
+        sources += ["--files", "Exercise-1"]
+        monkeypatch.setitem(sys.modules, "pypdf", None)
     elif change == "registered without names":
         registered = Workbook()
         registered.active.append(["Name", "Email"])

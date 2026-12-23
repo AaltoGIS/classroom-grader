@@ -228,6 +228,20 @@ def _without_metadata(notebook: Any) -> Any:
     return rest
 
 
+def tracked_files(folder: Path) -> list[str]:
+    """Return the paths, relative to the clone ``folder``, of its tracked files.
+
+    Only regular files count: not links, which git on Windows may check out as
+    files holding the link's target, and not submodules.
+    """
+    files: dict[str, None] = {}
+    for entry in run_git(["ls-files", "--stage", "-z"], folder).split("\0"):
+        info, _, path = entry.partition("\t")
+        if path and info.split(" ", 1)[0] in ("100644", "100755"):
+            files[path] = None
+    return list(files)
+
+
 def clone_into(url: str, folder: Path) -> None:
     """Clone ``url`` into ``folder``; on failure, remove a student folder it made."""
     created = not folder.parent.exists()
