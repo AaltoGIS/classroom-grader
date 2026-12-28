@@ -33,7 +33,12 @@ from classroom_grader.settings import (
     GradingSheet,
     Settings,
 )
-from classroom_grader.sheet import BOLD_FONT, grading_workbook
+from classroom_grader.sheet import (
+    BOLD_FONT,
+    COLUMN_WIDTHS,
+    EXAMINER_COLUMN,
+    grading_workbook,
+)
 from classroom_grader.table import state_counts
 from classroom_grader.template import (
     TemplatePoints,
@@ -50,6 +55,8 @@ FIRST_EXERCISE_COLUMN = len(SHEET_FIRST_COLUMNS) + 1
 _SHEET_FORBIDDEN = re.compile(r"[\[\]:*?/\\]")
 _SHEET_MAX_LENGTH = 31
 _LAST_ROW = 1048576  # of a sheet in Excel and LibreOffice
+# Lastname and Firstname, in the grading sheet and the individual assignment sheets.
+_NAME_COLUMNS = ("B", "C")
 
 
 @dataclass(frozen=True)
@@ -181,6 +188,8 @@ def points_workbook(
     them once every problem has points. Each individual assignment's column of
     ``exercises`` looks up the student's Total in its sheet, so points changed
     by hand count there too; what needs a look goes into the comments column.
+    An individual assignment's sheet looks up the student's names in the
+    grading sheet, so names filled in there show in every assignment sheet.
     """
     workbook = grading_workbook(spec, students)
     sheet = workbook[spec.name]
@@ -197,7 +206,7 @@ def points_workbook(
         )
         total = get_column_letter(_total_column(assignment))
         for row in rows.values():
-            sheet.cell(row, column, _total_lookup(title, total, row))
+            sheet.cell(row, column, _user_lookup(title, total, row))
         for r in results:
             if r.check:
                 row = rows[r.student.casefold()]
@@ -207,18 +216,20 @@ def points_workbook(
     for (assignment, results), title in zip(collected, titles, strict=True):
         sheet = workbook.create_sheet(title)
         group = assignment.type == "group"
-        owner = ["team"] if group else ["user", "Examiner"]
+        owner = _owner_columns(assignment)
         _append_row(sheet, [*owner, *assignment.points, "Total", "Check"])
         total = _total_column(assignment)
         first, last = (get_column_letter(n) for n in (len(owner) + 1, total - 1))
         for r in results:
-            who = (
-                [r.student] if group else [r.student, graders.get(r.student.casefold())]
-            )
+            grader = graders.get(r.student.casefold())
+            who = [r.student] if group else [r.student, None, None, grader]
             problems = r.points.problems if r.points else {}
             points = [problems.get(problem) for problem in assignment.points]
             _append_row(sheet, [*who, *points, None, r.check or None])
             row = sheet.max_row
+            if not group:
+                for name in _NAME_COLUMNS:
+                    sheet[f"{name}{row}"] = _user_lookup(spec.name, name, row)
             cells = f"{first}{row}:{last}{row}"
             count = len(assignment.points)
             sheet.cell(row, total, f'=IF(COUNT({cells})<{count},"",SUM({cells}))')
@@ -226,26 +237,33 @@ def points_workbook(
     return workbook
 
 
-def _total_column(assignment: Assignment) -> int:
-    """Return the number of the Total column in ``assignment``'s sheet.
+def _owner_columns(assignment: Assignment) -> tuple[str, ...]:
+    """Return the names of the columns before the problems in ``assignment``'s sheet.
 
-    The owner's columns, team or user and Examiner, come before the problems.
+    A group assignment's sheet has the team; an individual one's the grading
+    sheet's columns from user to Examiner.
     """
-    owners = 1 if assignment.type == "group" else 2
-    return owners + len(assignment.points) + 1
+    if assignment.type == "group":
+        return ("team",)
+    return SHEET_FIRST_COLUMNS[:EXAMINER_COLUMN]
 
 
-def _total_lookup(title: str, total: str, row: int) -> str:
-    """Return a formula that gives a student's Total from sheet ``title``.
+def _total_column(assignment: Assignment) -> int:
+    """Return the number of the Total column in ``assignment``'s sheet."""
+    return len(_owner_columns(assignment)) + len(assignment.points) + 1
 
-    The student is the user in column A of ``row``; their Total is in column
-    ``total`` of their row in ``title``. Empty without such a row or Total.
+
+def _user_lookup(title: str, column: str, row: int) -> str:
+    """Return a formula that gives a user's cell in ``column`` of sheet ``title``.
+
+    The user is in column A of ``row``, and in column A of their row in
+    ``title``. Empty without such a row, or when the cell there is empty.
     """
     sheet = quote_sheetname(title)
     # From row 2, so that a username "user" does not find the column names.
-    totals = f"{sheet}!${total}$2:${total}${_LAST_ROW}"
+    values = f"{sheet}!${column}$2:${column}${_LAST_ROW}"
     users = f"{sheet}!$A$2:$A${_LAST_ROW}"
-    found = f"INDEX({totals},MATCH($A{row},{users},0))"
+    found = f"INDEX({values},MATCH($A{row},{users},0))"
     return f'=IFERROR(IF({found}="","",{found}),"")'
 
 
@@ -258,10 +276,14 @@ def _append_row(sheet: Worksheet, values: list[Any]) -> None:
 
 
 def _style_header(sheet: Worksheet) -> None:
-    """Make the column names bold and keep them in view; widen the columns."""
+    """Make the column names bold and keep them in view; widen the columns.
+
+    The columns that the grading sheet has too get its widths.
+    """
+    widths = {**COLUMN_WIDTHS, "Check": CHECK_WIDTH}
     for cell in sheet[1]:
         cell.font = BOLD_FONT
-        width = CHECK_WIDTH if cell.value == "Check" else max(len(cell.value) + 4, 10)
+        width = widths.get(cell.value, max(len(cell.value) + 4, 10))
         sheet.column_dimensions[get_column_letter(cell.column)].width = width
     sheet.freeze_panes = "A2"
 

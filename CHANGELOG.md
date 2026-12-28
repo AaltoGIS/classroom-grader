@@ -58,7 +58,8 @@ AaltoGIS/gradertools.
   `Comments / Requires Checking?`, and a sheet per assignment with each
   problem's points. The totals are formulas: a sheet's `Total` sums its
   problems, and the exercise columns take each student's `Total`, so points
-  corrected by hand count everywhere.
+  corrected by hand count everywhere. The individual assignments' sheets take
+  each student's names from the first sheet in the same way.
 - `grader quizzes` copies the grades of quiz exports, such as MyCourses' CSV
   files, into the quiz columns of a grading spreadsheet. The quiz takers are
   found by the students' names in the spreadsheet; each student's highest
