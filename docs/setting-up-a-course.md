@@ -439,9 +439,9 @@ is read.
 
 The spreadsheet stays as it is, and the copy must not exist yet. Any
 spreadsheet whose first sheet has the columns `user`, `Lastname` and
-`Firstname` works, also one that `grader points` wrote; the names already in it
-are kept. The names come in four steps, each for the students still without a
-name:
+`Firstname` works, also one that `grader points` wrote, whose assignment sheets
+then show the names too; the names already in it are kept. The names come in
+four steps, each for the students still without a name:
 
 1. the chat, when you give one with `--chat`;
 2. the author names in the students' own commits on GitHub, else the names in
@@ -552,9 +552,12 @@ The spreadsheet has these sheets:
   from the same roster, so the exercise columns can be copied into it as one
   block; paste them as values, because the cells refer to the assignment
   sheets.
-- Each assignment read has a sheet with every problem's points, a `Total` that
-  sums them once every problem has points, and under `Check` what needs a
-  look:
+- Each assignment read has a sheet with every problem's points and a `Total`
+  that sums them once every problem has points. An individual assignment's
+  sheet also has each student's `Lastname` and `Firstname`, taken by username
+  from the first sheet, so the names that `grader names` fills in there, or
+  that you type there, show in every assignment sheet. Under `Check` is what
+  needs a look:
   - `not filled: Problem 2, total`: these lines are still as the template
     wrote them;
   - `not found: Problem 3`: no line of the template is Problem 3's line with

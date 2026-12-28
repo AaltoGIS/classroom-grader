@@ -96,10 +96,10 @@ def rows(sheet):
     return [list(row) for row in sheet.iter_rows(values_only=True)]
 
 
-def total_of(title, column, row):
-    """Return the grading sheet's formula for a Total in sheet ``title``."""
-    totals, users = (f"'{title}'!${c}$2:${c}$1048576" for c in (column, "A"))
-    found = f"INDEX({totals},MATCH($A{row},{users},0))"
+def lookup(title, column, row):
+    """Return the formula for the cell in ``column`` of a user's row in ``title``."""
+    values, users = (f"'{title}'!${c}$2:${c}$1048576" for c in (column, "A"))
+    found = f"INDEX({values},MATCH($A{row},{users},0))"
     return f'=IFERROR(IF({found}="","",{found}),"")'
 
 
@@ -146,8 +146,8 @@ def test_points_go_into_the_grading_sheet_and_a_sheet_per_assignment(
             "alice",
             "Emma",
             None,
-            total_of("Exercise-1", "E", 2),
-            total_of("Exercise-2", "D", 2),
+            lookup("Exercise-1", "G", 2),
+            lookup("Exercise-2", "F", 2),
             None,
             "=SUM(F2:H2)",
         ],
@@ -155,8 +155,8 @@ def test_points_go_into_the_grading_sheet_and_a_sheet_per_assignment(
             "bob",
             "Emma",
             "Exercise-1: not filled: Problem 2, total; Exercise-2: no repo",
-            total_of("Exercise-1", "E", 3),
-            total_of("Exercise-2", "D", 3),
+            lookup("Exercise-1", "G", 3),
+            lookup("Exercise-2", "F", 3),
             None,
             "=SUM(F3:H3)",
         ],
@@ -164,37 +164,42 @@ def test_points_go_into_the_grading_sheet_and_a_sheet_per_assignment(
             "carol",
             "Alvina",
             "Exercise-1: no README.md; Exercise-2: no grading",
-            total_of("Exercise-1", "E", 4),
-            total_of("Exercise-2", "D", 4),
+            lookup("Exercise-1", "G", 4),
+            lookup("Exercise-2", "F", 4),
             None,
             "=SUM(F4:H4)",
         ],
     ]
+    # The names come from the grading sheet, by username.
+    names = [[lookup("Grading", c, row) for c in "BC"] for row in (2, 3, 4)]
     assert rows(workbook["Exercise-1"]) == [
-        ["user", "Examiner", "Problem 1", "Problem 2", "Total", "Check"],
-        ["alice", "Emma", 7, 12, '=IF(COUNT(C2:D2)<2,"",SUM(C2:D2))', None],
+        ["user", "Lastname", "Firstname", "Examiner", "Problem 1", "Problem 2"]
+        + ["Total", "Check"],
+        ["alice", *names[0], "Emma", 7, 12, '=IF(COUNT(E2:F2)<2,"",SUM(E2:F2))', None],
         [
             "bob",
+            *names[1],
             "Emma",
             5,
             None,
-            '=IF(COUNT(C3:D3)<2,"",SUM(C3:D3))',
+            '=IF(COUNT(E3:F3)<2,"",SUM(E3:F3))',
             "not filled: Problem 2, total",
         ],
         [
             "carol",
+            *names[2],
             "Alvina",
             None,
             None,
-            '=IF(COUNT(C4:D4)<2,"",SUM(C4:D4))',
+            '=IF(COUNT(E4:F4)<2,"",SUM(E4:F4))',
             "no README.md",
         ],
     ]
     assert rows(workbook["Exercise-2"])[:2] == [
-        ["user", "Examiner", "=Task", "Total", "Check"],
-        ["alice", "Emma", 4, '=IF(COUNT(C2:C2)<1,"",SUM(C2:C2))', None],
+        ["user", "Lastname", "Firstname", "Examiner", "=Task", "Total", "Check"],
+        ["alice", *names[0], "Emma", 4, '=IF(COUNT(E2:E2)<1,"",SUM(E2:E2))', None],
     ]
-    assert workbook["Exercise-2"]["C1"].data_type == "s"
+    assert workbook["Exercise-2"]["E1"].data_type == "s"
     assert rows(workbook["Limits (2)"]) == [
         ["team", "Report", "Total", "Check"],
         ["group-1", 9, '=IF(COUNT(B2:B2)<1,"",SUM(B2:B2))', None],
