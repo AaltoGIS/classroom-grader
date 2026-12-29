@@ -82,6 +82,11 @@ def test_roster_formats_from_past_courses(
             "has usernames that are not GitHub usernames: row 3: '../bob'; "
             "row 4: 'c d'",
         ),
+        (
+            b'user\nalice\n"' + b"x" * 200_000 + b'"\n',
+            None,
+            "roster.csv cannot be read as CSV: field larger than field limit",
+        ),
     ],
 )
 def test_unusable_roster_is_refused(tmp_path, content, username_column, message):

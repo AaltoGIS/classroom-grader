@@ -234,17 +234,33 @@ def _column_name(value: object) -> str:
     return " ".join(str(value).split()).casefold()
 
 
-def open_workbook(path: Path, *, values: bool = False) -> Workbook:
+def check_workbook_name(path: Path) -> None:
+    """Refuse ``path`` unless its name ends in .xlsx, before anything reads it."""
+    if path.suffix.casefold() != ".xlsx":
+        raise GraderError(f"{path} is not an Excel workbook (.xlsx)")
+
+
+def open_workbook(
+    path: Path,
+    *,
+    values: bool = False,
+    content: bytes | None = None,
+    streamed: bool = False,
+) -> Workbook:
     """Load the Excel workbook ``path``, keeping its formulas.
 
     With ``values``, a formula's cell holds the result that the program that
-    saved the workbook last calculated, as in Excel's own exports.
+    saved the workbook last calculated, as in Excel's own exports. ``content``
+    is the file's bytes when they have been read already, so that two loads
+    see one version of the file. With ``streamed``, the sheets are read row by
+    row as they are walked, in openpyxl's read-only mode: rows without cells
+    cost nothing, and the sheets cannot be changed.
     """
+    check_workbook_name(path)
     not_xlsx = GraderError(f"{path} is not an Excel workbook (.xlsx)")
-    if path.suffix.casefold() != ".xlsx":
-        raise not_xlsx
+    source = path if content is None else io.BytesIO(content)
     try:
-        workbook = load_workbook(path, data_only=values)
+        workbook = load_workbook(source, data_only=values, read_only=streamed)
     except OSError:
         raise
     except Exception:  # openpyxl fails in many ways on a file of another kind

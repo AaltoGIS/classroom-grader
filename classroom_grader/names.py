@@ -40,7 +40,7 @@ from classroom_grader.registered import (
 from classroom_grader.repo import grader_identity, repo_name, tracked_files
 from classroom_grader.roster import USERNAME, decode_text
 from classroom_grader.settings import SHEET_FIRST_COLUMNS, Assignment, Settings
-from classroom_grader.sheet import header_columns, open_workbook
+from classroom_grader.sheet import column_number, open_workbook
 from classroom_grader.table import printable
 
 HELP = (
@@ -515,12 +515,17 @@ def _individual_assignments(
 
 
 def sheet_name_columns(sheet: Worksheet, path: Path) -> tuple[int, int, int]:
-    """Return the numbers of the user, Lastname and Firstname columns of ``sheet``."""
-    header = header_columns(sheet)
-    if missing := [name for name in NAME_COLUMNS if name.casefold() not in header]:
+    """Return the numbers of the user, Lastname and Firstname columns of ``sheet``.
+
+    Each must be there once.
+    """
+    where = f"{path}: the first row of the first sheet, {sheet.title},"
+    header = [cell.value for cell in sheet[1]]
+    numbers = [column_number(header, name, where) for name in NAME_COLUMNS]
+    if missing := [n for n, c in zip(NAME_COLUMNS, numbers, strict=True) if c is None]:
         raise GraderError(
             f"{path}: the first sheet, {sheet.title}, has no column "
             f"{', '.join(missing)} in its first row"
         )
-    user, last, first = (header[name.casefold()] for name in NAME_COLUMNS)
+    user, last, first = numbers
     return user, last, first

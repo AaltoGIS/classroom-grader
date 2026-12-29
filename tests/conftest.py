@@ -1,6 +1,8 @@
 import os
+import re
 import subprocess
 import sys
+import zipfile
 
 import pytest
 
@@ -85,3 +87,23 @@ def github(tmp_path, monkeypatch):
     no_cli = [sys.executable, "-c", "raise SystemExit(1)"]
     monkeypatch.setattr("classroom_grader.github.GH_TOKEN_COMMAND", no_cli)
     return FakeGitHub(tmp_path / "github", tmp_path / "work")
+
+
+def _cache_result(path, cell, value):
+    """Store ``value`` as the result of the formula in ``cell``, as Excel does."""
+    with zipfile.ZipFile(path) as archive:
+        files = {name: archive.read(name) for name in archive.namelist()}
+    name = "xl/worksheets/sheet1.xml"
+    pattern = rf'(<c r="{cell}"><f>[^<]*</f>)<v(?: />|></v>)'
+    xml, count = re.subn(pattern, rf"\g<1><v>{value}</v>", files[name].decode())
+    assert count == 1
+    files[name] = xml.encode()
+    with zipfile.ZipFile(path, "w") as archive:
+        for file, data in files.items():
+            archive.writestr(file, data)
+
+
+@pytest.fixture
+def cache_result():
+    """Store a value as a formula's result in a workbook: ``(path, cell, value)``."""
+    return _cache_result

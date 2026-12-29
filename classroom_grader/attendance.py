@@ -10,6 +10,7 @@ from classroom_grader.by_name import (
     ListedStudent,
     cell_number,
     fill_by_name,
+    positive_number,
     read_number,
     sheet_people,
 )
@@ -44,7 +45,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--session-points",
-        type=_session_points,
+        type=positive_number,
         default=SESSION_POINTS,
         metavar="POINTS",
         help=f"extra points for each session taken (default {SESSION_POINTS})",
@@ -131,11 +132,3 @@ def read_attendance(path: Path, session_points: Decimal) -> list[ListedStudent]:
         if student.points is None:
             student.others.append(repr(text) if text else "empty")
     return list(students.values())
-
-
-def _session_points(text: str) -> Decimal:
-    """Return the points of ``--session-points``, a number above 0."""
-    points = read_number(text)
-    if points is None or points <= 0:
-        raise argparse.ArgumentTypeError(f"{text!r} is not a number above 0")
-    return points
