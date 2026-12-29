@@ -206,19 +206,45 @@ def column_numbers(header: Iterable[object]) -> dict[str, int]:
     The names are casefolded, with their spaces collapsed; empty cells name none.
     """
     return {
-        " ".join(str(value).split()).casefold(): number
+        _column_name(value): number
         for number, value in enumerate(header, start=1)
         if value not in (None, "")
     }
 
 
-def open_workbook(path: Path) -> Workbook:
-    """Load the Excel workbook ``path``, keeping its formulas."""
+def column_number(header: Iterable[object], name: str, where: str) -> int | None:
+    """Return the number, counted from 1, of the column ``name`` in ``header``.
+
+    Names compare as in :func:`column_numbers`. None without such a column; an
+    error naming ``where`` when several columns have the name.
+    """
+    wanted = _column_name(name)
+    numbers = [
+        number
+        for number, value in enumerate(header, start=1)
+        if value not in (None, "") and _column_name(value) == wanted
+    ]
+    if len(numbers) > 1:
+        raise GraderError(f"{where} has the column {name} {len(numbers)} times")
+    return numbers[0] if numbers else None
+
+
+def _column_name(value: object) -> str:
+    """Return a column name casefolded, with its spaces collapsed."""
+    return " ".join(str(value).split()).casefold()
+
+
+def open_workbook(path: Path, *, values: bool = False) -> Workbook:
+    """Load the Excel workbook ``path``, keeping its formulas.
+
+    With ``values``, a formula's cell holds the result that the program that
+    saved the workbook last calculated, as in Excel's own exports.
+    """
     not_xlsx = GraderError(f"{path} is not an Excel workbook (.xlsx)")
     if path.suffix.casefold() != ".xlsx":
         raise not_xlsx
     try:
-        workbook = load_workbook(path)
+        workbook = load_workbook(path, data_only=values)
     except OSError:
         raise
     except Exception:  # openpyxl fails in many ways on a file of another kind
