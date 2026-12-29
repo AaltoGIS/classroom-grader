@@ -151,6 +151,10 @@ assistants get the changes with `git pull`.
    grading spreadsheet with `grader quizzes` (see
    [The quiz points](#the-quiz-points)).
 
+7. At the end of the course, export the attendance list and copy the extra
+   points into the grading spreadsheet with `grader attendance` (see
+   [The attendance points](#the-attendance-points)).
+
 ## Check the settings against GitHub
 
 Each year, once students have accepted the first assignment, check that
@@ -202,7 +206,7 @@ GitHub organization and Classroom 50 classroom, the roster file, the
 assignments with their repository names, deadlines and
 [grading template](#the-grading-template) points, and
 [the grading spreadsheet](#the-grading-spreadsheet). `grader init` writes it,
-and every command reads it.
+and the other commands read it when they need the course's settings.
 
 ```toml
 organization = "IntroSDA-2026"
@@ -605,11 +609,15 @@ the overall average, are left out.
 
 The exports have no GitHub usernames, so the students are found by the names
 in the spreadsheet, which `grader names` fills in. A quiz taker is a student of
-the spreadsheet when, in one of the two names, the other's last name stands
-next to one of its first names, accents and case ignored: `De Vries, Carol Ann`
-finds `Carol Ann De Vries`, and `Holm, Hank` finds `Hank Olavi Holm`. A grade is
+the spreadsheet when the two have the same last name and share a first name,
+accents and case ignored: `Holm, Hank` finds `Holm, Hank Olavi`, but `Lehtinen,
+Liisa` does not find `Lehtinen, Anna-Liisa`. A last name may
+also begin with the last of the other's first names, as in a name split from a
+chat: `Vries, Carol Ann De` finds `De Vries, Carol Ann`. A grade is
 written only when the quiz taker fits one student and no other quiz taker fits
-that student. For each quiz, `grader quizzes` lists:
+that student, counting also the quiz takers without a grade: `Holm, Hank` is
+unclear when the export has both `Hank Holm` without a grade and `Hank Olavi
+Holm`. For each quiz, `grader quizzes` lists:
 
 - the points that replaced other points in the spreadsheet;
 - the students without points from the quiz;
@@ -622,6 +630,31 @@ that student. For each quiz, `grader quizzes` lists:
 
 The students without both a last and a first name in the spreadsheet are
 listed once and not looked for.
+
+## The attendance points
+
+`grader attendance` gives each student extra points for the sessions they
+attended, in the `Extra points (attendance)` column of a grading spreadsheet.
+Export the attendance list, such as the one in MyCourses, as an Excel workbook,
+and give it with `--attendance`:
+
+```
+grader attendance grading-2026-quizzes.xlsx --attendance attendance.xlsx --output grading-2026-attendance.xlsx
+```
+
+The spreadsheet stays as it is, and the copy must not exist yet.
+
+In the workbook's first sheet, the first row with a `Taken sessions` column
+names the columns, so a title or a group above it does no harm; the row needs a
+last and a first name column too, as in a quiz export. Each session taken gives
+0.5 points; give another number with `--session-points 1`. Rows without both
+names, such as a summary, are left out.
+
+The students are found by their names, as in `grader quizzes`, and the same
+lists are printed: points that replaced others, students without points,
+unclear students, students of the list not found in the spreadsheet with their
+points, two students of the same name in the list (not filled in), and students
+whose `Taken sessions` is empty or not a number.
 
 ## A trial run
 

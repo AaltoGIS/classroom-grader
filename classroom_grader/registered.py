@@ -157,14 +157,14 @@ def names_in_text(text: str, people: Sequence[Registered]) -> list[Registered]:
     one of the person's first names, before or after them, as in "Ana Sofia De
     Vries" or "De Vries, Ana"; accents and case are ignored.
     """
-    words = re.findall("[a-z]+", _folded(text))
+    words = name_words(text)
     positions: dict[str, list[int]] = {}
     for position, word in enumerate(words):
         positions.setdefault(word, []).append(position)
     found = []
     for person in people:
-        last = re.findall("[a-z]+", _folded(person.last))
-        first = set(re.findall("[a-z]+", _folded(person.first)))
+        last = name_words(person.last)
+        first = set(name_words(person.first))
         if not last:
             continue
         for start in positions.get(last[0], []):
@@ -201,6 +201,11 @@ def fit_score(username: str, person: Registered) -> float:
         for joined in (first + last, last + first, first[:1] + last, last + first[:1]):
             score = max(score, SequenceMatcher(None, user, joined).ratio())
     return score
+
+
+def name_words(text: str) -> list[str]:
+    """Return the words of ``text``, letters a to z in lower case, accents off."""
+    return re.findall("[a-z]+", _folded(text))
 
 
 def name_letters(text: str) -> str:

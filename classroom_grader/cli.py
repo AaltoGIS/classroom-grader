@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from classroom_grader import (
     GraderError,
     __version__,
+    attendance,
     fetch,
     init,
     names,
@@ -44,6 +45,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("grading-sheet", sheet.HELP, sheet.add_arguments, sheet.run),
     Command("names", names.HELP, names.add_arguments, names.run),
     Command("quizzes", quizzes.HELP, quizzes.add_arguments, quizzes.run),
+    Command("attendance", attendance.HELP, attendance.add_arguments, attendance.run),
 )
 
 

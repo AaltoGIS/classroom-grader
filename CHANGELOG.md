@@ -65,6 +65,10 @@ AaltoGIS/gradertools.
   found by the students' names in the spreadsheet; each student's highest
   finished attempt counts, and the quiz takers and students that could not be
   matched are listed.
+- `grader attendance` writes 0.5 points (`--session-points`) for each session
+  that a student took, from the `Taken sessions` column of an attendance list
+  export, into the `Extra points (attendance)` column of a grading
+  spreadsheet; the students are found by name as in `grader quizzes`.
 - One grading environment for Introduction to Spatial Data Analysis and
   Sustainability GIS, a guide for course assistants in the README, a guide
   for teachers on setting up a course, and a checklist for a trial run before
