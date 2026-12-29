@@ -69,6 +69,12 @@ AaltoGIS/gradertools.
   that a student took, from the `Taken sessions` column of an attendance list
   export, into the `Extra points (attendance)` column of a grading
   spreadsheet; the students are found by name as in `grader quizzes`.
+- `grader sisu` writes the grades of a grading spreadsheet's `Total grade`
+  column into a CSV file for Sisu's upload of assessments, with each
+  student's number from the course's student list exported from Sisu; the
+  students are found by name as in `grader quizzes`, and the grade 0 is
+  written only with `--with-failed`. CSV files in UTF-16, with a BOM, are
+  read too.
 - One grading environment for Introduction to Spatial Data Analysis and
   Sustainability GIS, a guide for course assistants in the README, a guide
   for teachers on setting up a course, and a checklist for a trial run before

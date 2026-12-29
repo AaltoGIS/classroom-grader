@@ -16,6 +16,7 @@ from classroom_grader import (
     push,
     quizzes,
     sheet,
+    sisu,
     source,
     status,
     students,
@@ -46,6 +47,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("names", names.HELP, names.add_arguments, names.run),
     Command("quizzes", quizzes.HELP, quizzes.add_arguments, quizzes.run),
     Command("attendance", attendance.HELP, attendance.add_arguments, attendance.run),
+    Command("sisu", sisu.HELP, sisu.add_arguments, sisu.run),
 )
 
 

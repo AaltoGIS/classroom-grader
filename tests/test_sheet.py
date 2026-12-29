@@ -155,7 +155,7 @@ def test_refusals_leave_the_output_alone(course, capsys, roster, settings, messa
 
 
 @pytest.mark.parametrize(
-    ("roster", "written"),
+    ("roster", "written", "encoding"),
     [
         (
             '﻿username,role,"full\nname"\r\nteach,teacher,T\r\n'
@@ -164,22 +164,33 @@ def test_refusals_leave_the_output_alone(course, capsys, roster, settings, messa
             '﻿username,role,"full\nname",,grader\r\nteach,teacher,T\r\n'
             "s1,student,Väinö,,Emma\r\ns2,student,,,Emma\r\ns3,student,,,Emma\r\n"
             "s4,student,,,Alvina\r\ns5,student,,extra,Alvina\r\n",
+            "utf-8",
         ),
         (
             "user;grader;role\ns1;;student\ns2;;\ns3;;student\ns1;Bob;student\n"
             "s4;;student\ns5;;student\ns2;;ta",
             "user;grader;role\ns1;Emma;student\ns2;Emma;\ns3;Emma;student\n"
             "s1;Bob;student\ns4;Alvina;student\ns5;Alvina;student\ns2;;ta",
+            "utf-8",
         ),
         (
             'user,"full\nname"\rs1,"A\nB"\rs2,\rs3,\rs4,\rs5,\r',
             'user,"full\nname",grader\rs1,"A\nB",Emma\rs2,,Emma\rs3,,Emma\r'
             "s4,,Alvina\rs5,,Alvina\r",
+            "utf-8",
+        ),
+        (
+            "\ufeffuser,name\ns1,Väinö\ns2,\ns3,\ns4,\ns5,\n",
+            "\ufeffuser,name,grader\ns1,Väinö,Emma\ns2,,Emma\ns3,,Emma\n"
+            "s4,,Alvina\ns5,,Alvina\n",
+            "utf-16-be",  # the BOM and the byte order stay
         ),
     ],
 )
-def test_assistants_split_the_students_in_blocks(course, capsys, roster, written):
-    roster_path = write_course(course, roster.encode())
+def test_assistants_split_the_students_in_blocks(
+    course, capsys, roster, written, encoding
+):
+    roster_path = write_course(course, roster.encode(encoding))
     split = ["--assistant", "Emma", "--assistant", "Alvina"]
     code, output = grading_sheet(course, *split)
     assert code == 0
@@ -190,7 +201,7 @@ def test_assistants_split_the_students_in_blocks(course, capsys, roster, written
     sheet = load_workbook(output).active
     examiners = [sheet.cell(row, 4).value for row in range(2, 7)]
     assert examiners == ["Emma", "Emma", "Emma", "Alvina", "Alvina"]
-    assert roster_path.read_bytes() == written.encode()
+    assert roster_path.read_bytes() == written.encode(encoding)
 
 
 @pytest.mark.skipif(

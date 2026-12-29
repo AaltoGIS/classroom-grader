@@ -1,6 +1,3 @@
-import re
-import zipfile
-
 import pytest
 from openpyxl import Workbook, load_workbook
 
@@ -32,20 +29,6 @@ ATTENDANCE = [
 ]
 
 
-def cache_result(path, cell, value):
-    """Store ``value`` as the result of the formula in ``cell``, as Excel does."""
-    with zipfile.ZipFile(path) as archive:
-        files = {name: archive.read(name) for name in archive.namelist()}
-    name = "xl/worksheets/sheet1.xml"
-    pattern = rf'(<c r="{cell}"><f>[^<]*</f>)<v(?: />|></v>)'
-    xml, count = re.subn(pattern, rf"\g<1><v>{value}</v>", files[name].decode())
-    assert count == 1
-    files[name] = xml.encode()
-    with zipfile.ZipFile(path, "w") as archive:
-        for file, data in files.items():
-            archive.writestr(file, data)
-
-
 def save_rows(path, title, rows):
     """Write ``rows`` into a new workbook at ``path`` whose sheet is ``title``."""
     workbook = Workbook()
@@ -56,7 +39,7 @@ def save_rows(path, title, rows):
 
 
 @pytest.fixture
-def attendance_course(course, monkeypatch):
+def attendance_course(course, monkeypatch, cache_result):
     """A course folder with a grading spreadsheet and an attendance list."""
     monkeypatch.chdir(course)
     save_rows(

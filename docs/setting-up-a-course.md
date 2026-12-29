@@ -155,6 +155,9 @@ assistants get the changes with `git pull`.
    points into the grading spreadsheet with `grader attendance` (see
    [The attendance points](#the-attendance-points)).
 
+8. Once the grades are final, write them into a CSV file for Sisu with
+   `grader sisu` (see [The grades for Sisu](#the-grades-for-sisu)).
+
 ## Check the settings against GitHub
 
 Each year, once students have accepted the first assignment, check that
@@ -655,6 +658,49 @@ lists are printed: points that replaced others, students without points,
 unclear students, students of the list not found in the spreadsheet with their
 points, two students of the same name in the list (not filled in), and students
 whose `Taken sessions` is empty or not a number.
+
+## The grades for Sisu
+
+`grader sisu` writes the students' grades into a CSV file for Sisu's upload of
+assessments. Export the student list of the course implementation from Sisu as
+a CSV file, and give the course's credits, the language of completion (`fi`,
+`sv` or `en`) and the date of completion that Sisu records for each student:
+
+```
+grader sisu grading-2026-final.xlsx --students students.csv --credits 5 --language en --date 2027-01-15 --output sisu-grades.csv
+```
+
+Each student's grade is that of the `Total grade` column in the spreadsheet's
+first sheet, a whole number from 0 to 5; each student must have one row there,
+with their username, usernames compared without case. The grades are formulas, whose results
+Excel keeps when it saves the workbook: a workbook that a `grader` command
+wrote last keeps none, so open it in Excel and save it first. The CSV file must
+not exist yet.
+
+The student list needs the columns `SUKUNIMI`, `ETUNIMET` and
+`OPISKELIJANUMERO`, once each; its cells may be separated by commas, semicolons
+or tabs. Give the CSV file as Sisu exports it, not a workbook made from it:
+Excel drops the zeros at the start of a number. A student number has letters
+and digits only. The students are found by their
+names, as in `grader quizzes`. The date may also be written as
+`15.1.2027`. Only the grades 1 to 5 are written; `--with-failed` writes the
+grade 0 too. The file has every column of Sisu's upload, separated by
+semicolons; the comment and the transcript texts are left empty. Its name must
+end in `.csv`, and it must fit in Sisu's 2 MB.
+
+`grader sisu` lists:
+
+- the students with the grade 0, when `--with-failed` is left out;
+- the students without a grade from 0 to 5, such as an empty cell;
+- the students without a student number: not found in the list, or found
+  under a name whose number is unclear;
+- the unclear students, with the names of the list that fit them;
+- the students of the list not found in the spreadsheet;
+- names that two students of the list share (two rows with different numbers,
+  or one row without a number), students of the list without a valid student
+  number, and student numbers that the list gives to several names.
+
+None of these is in the file, so check the lists before uploading it.
 
 ## A trial run
 

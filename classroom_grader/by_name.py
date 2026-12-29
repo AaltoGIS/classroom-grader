@@ -1,6 +1,8 @@
 """Points of the students in an export, found by their names in a grading sheet."""
 
+import argparse
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 
@@ -32,10 +34,14 @@ class ListedStudent:
 
 @dataclass(frozen=True)
 class SheetPeople:
-    """The rows of each user of a grading sheet, and the names of those named."""
+    """The rows of each user of a grading sheet, and the names of those named.
+
+    ``without_user`` holds the rows with a Lastname or a Firstname but no user.
+    """
 
     rows: dict[str, list[int]]
     people: dict[str, Registered]
+    without_user: list[int]
 
     def unnamed(self) -> list[str]:
         """Return the users without both a Lastname and a Firstname."""
@@ -53,17 +59,52 @@ def sheet_people(sheet: Worksheet, columns: tuple[int, int, int]) -> SheetPeople
     user_column, last, first = columns
     rows: dict[str, list[int]] = {}
     people: dict[str, Registered] = {}
+    without_user: list[int] = []
     for row in range(2, sheet.max_row + 1):
         user, *name = (
-            "" if cell.data_type in ("f", "e") else str(cell.value or "").strip()
+            ""
+            if cell.value is None or cell.data_type in ("f", "e")
+            else str(cell.value).strip()
             for cell in (sheet.cell(row, c) for c in (user_column, last, first))
         )
         if not user:
+            if any(name):
+                without_user.append(row)
             continue
         rows.setdefault(user, []).append(row)
         if all(name) and user not in people:
             people[user] = Registered(*name)
-    return SheetPeople(rows, people)
+    return SheetPeople(rows, people, without_user)
+
+
+@dataclass(frozen=True)
+class NameMatches:
+    """The users of a sheet found among people by their names.
+
+    ``matched`` gives the person each user clearly is; ``unclear`` the users
+    whom several people fit, or whose person fits another user too; and
+    ``fitting`` the people whose name fits some user's.
+    """
+
+    matched: dict[str, Registered]
+    unclear: dict[str, list[Registered]]
+    fitting: set[Registered]
+
+
+def match_users(users: SheetPeople, people: Iterable[Registered]) -> NameMatches:
+    """Return the person of ``people`` whose name fits each named user.
+
+    A user matches when one person fits them and that person fits no other
+    user; the other users with a fitting person are unclear.
+    """
+    people = list(people)
+    fits = {
+        user: [other for other in people if _same_person(person, other)]
+        for user, person in users.people.items()
+    }
+    matched, unclear = pick_unique({user: fit for user, fit in fits.items() if fit})
+    fitting = {person for fit in fits.values() for person in fit}
+    return NameMatches(matched, unclear, fitting)
 
 
 def fill_by_name(
@@ -86,12 +127,8 @@ def fill_by_name(
     points_of = {
         s.person: s.points for s in students if s.points is not None and not s.same_name
     }
-    fits = {
-        user: [s.person for s in students if _same_person(person, s.person)]
-        for user, person in users.people.items()
-    }
-    matched, unclear = pick_unique({user: fit for user, fit in fits.items() if fit})
-    written = {u: points_of[p] for u, p in matched.items() if p in points_of}
+    found = match_users(users, (s.person for s in students))
+    written = {u: points_of[p] for u, p in found.matched.items() if p in points_of}
     replaced = []
     for user, points in written.items():
         for row in users.rows[user]:
@@ -104,42 +141,50 @@ def fill_by_name(
             if cell.value not in (None, "") and read_number(str(cell.value)) != points:
                 replaced.append(f"{user}: {cell.value} -> {points}")
             cell.value = points
-    fitting = {person for fit in fits.values() for person in fit}
-    handled = written.keys() | unclear.keys()
+    handled = written.keys() | found.unclear.keys()
     missing = [user for user in users.people if user not in handled]
     count = f"{len(written)} of {len(users.people)}"
     print(f"{printable(heading)}: points for {count} students")
-    for title, lines in (
-        ("Points replaced", replaced),
-        (f"No points from the {source}", missing),
-        (
-            "Unclear; not filled in",
-            [
-                f"{u}: {' / '.join(_first_and_last(p) for p in f)}"
-                for u, f in unclear.items()
-            ],
-        ),
-        (
-            f"In the {source}, not found in the spreadsheet",
-            [
-                f"{_first_and_last(person)}: {points}"
-                for person, points in points_of.items()
-                if person not in fitting
-            ],
-        ),
-        (
-            f"Two students of the same name in the {source}; not filled in",
-            [_first_and_last(s.person) for s in students if s.same_name],
-        ),
-        (
-            without_points,
-            [
-                f"{_first_and_last(s.person)}: {', '.join(s.others)}"
-                for s in students
-                if s.points is None and not s.same_name
-            ],
-        ),
-    ):
+    print_lists(
+        [
+            ("Points replaced", replaced),
+            (f"No points from the {source}", missing),
+            ("Unclear; not filled in", unclear_lines(found.unclear)),
+            (
+                f"In the {source}, not found in the spreadsheet",
+                [
+                    f"{first_and_last(person)}: {points}"
+                    for person, points in points_of.items()
+                    if person not in found.fitting
+                ],
+            ),
+            (
+                f"Two students of the same name in the {source}; not filled in",
+                [first_and_last(s.person) for s in students if s.same_name],
+            ),
+            (
+                without_points,
+                [
+                    f"{first_and_last(s.person)}: {', '.join(s.others)}"
+                    for s in students
+                    if s.points is None and not s.same_name
+                ],
+            ),
+        ]
+    )
+
+
+def unclear_lines(unclear: dict[str, list[Registered]]) -> list[str]:
+    """Return a line per unclear user, with the names that fit them."""
+    return [
+        f"{user}: {' / '.join(first_and_last(person) for person in people)}"
+        for user, people in unclear.items()
+    ]
+
+
+def print_lists(lists: Iterable[tuple[str, list[str]]]) -> None:
+    """Print each list that has lines under its title, indented below a heading."""
+    for title, lines in lists:
         if lines:
             print(f"  {title}:")
             print("\n".join(f"    {printable(line)}" for line in lines))
@@ -204,6 +249,14 @@ def read_number(text: str) -> Decimal | None:
     return cell_number(number)
 
 
+def positive_number(text: str) -> Decimal:
+    """Return the number of an option such as ``--credits``, a number above 0."""
+    number = read_number(text)
+    if number is None or number <= 0:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number above 0")
+    return number
+
+
 def cell_number(number: Decimal) -> Decimal | None:
     """Return ``number`` if a spreadsheet cell holds it, otherwise None."""
     if not number.is_finite():
@@ -214,6 +267,6 @@ def cell_number(number: Decimal) -> Decimal | None:
     return number
 
 
-def _first_and_last(person: Registered) -> str:
+def first_and_last(person: Registered) -> str:
     """Return the first names and the last name of ``person``."""
     return f"{person.first} {person.last}"

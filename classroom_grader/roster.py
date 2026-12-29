@@ -15,6 +15,8 @@ GRADER_COLUMN = "grader"
 # Classroom 50's roster.csv also lists staff, with role ta, hta or teacher.
 ROLE_COLUMN = "role"
 STUDENT_ROLE = "student"
+# The UTF-16 encodings that a file's BOM gives, which written files keep.
+UTF16_BOMS = {"utf-16-le": codecs.BOM_UTF16_LE, "utf-16-be": codecs.BOM_UTF16_BE}
 # GitHub usernames, plus the underscore of Enterprise managed-user names.
 USERNAME = re.compile(r"[A-Za-z0-9_-]+")
 
@@ -157,7 +159,7 @@ def roster_with_graders(
     if not table.final_newline:
         written = written.removesuffix(table.newline)
     try:
-        return written.encode(table.encoding)
+        return UTF16_BOMS.get(table.encoding, b"") + written.encode(table.encoding)
     except UnicodeEncodeError:
         raise GraderError(
             f"{path}: a grader's name cannot be written in its encoding, "
@@ -165,21 +167,29 @@ def roster_with_graders(
         ) from None
 
 
-def read_csv(path: Path) -> _CsvFile:
-    """Read a CSV file's rows, guessing its encoding, separator and line endings."""
+def read_csv(path: Path, *, strict: bool = False) -> _CsvFile:
+    """Read a CSV file's rows, guessing its encoding, separator and line endings.
+
+    With ``strict``, a quote out of place is an error, and so is a file that
+    ends inside a quoted cell, as a cut-off download does.
+    """
     text, encoding = decode_text(path.read_bytes())
-    delimiter = _delimiter(text)
     # newline="" keeps each line's ending, so rows can end at CR, LF or CRLF.
     lines = io.StringIO(text, newline="").readlines()
-    reader = csv.reader(lines, delimiter=delimiter)
-    header = next(reader, None)
-    if header is None:
-        raise GraderError(f"{path} is empty")
+    try:
+        delimiter = _delimiter(text)
+        reader = csv.reader(lines, delimiter=delimiter, strict=strict)
+        header = next(reader, None)
+        if header is None:
+            raise GraderError(f"{path} is empty")
+        header_lines = reader.line_num
+        rows = [header, *reader]
+    except csv.Error as error:  # such as a cell too long for the csv module
+        raise GraderError(f"{path} cannot be read as CSV: {error}") from None
     # The header's last line, past any line break inside a quoted cell.
-    header_end = lines[reader.line_num - 1]
+    header_end = lines[header_lines - 1]
     endings = ("\r\n", "\r", "\n")
     newline = next((end for end in endings if header_end.endswith(end)), "\n")
-    rows = [header, *reader]
     return _CsvFile(rows, delimiter, encoding, newline, text.endswith(endings))
 
 
@@ -222,8 +232,15 @@ def _username_index(path: Path, header: list[str], username_column: str | None) 
 def decode_text(data: bytes) -> tuple[str, str]:
     """Decode a text file as UTF-8 (with or without a BOM), else as Windows-1252.
 
-    Return the text and the encoding that decoded it.
+    A file that begins with a UTF-16 BOM is read as UTF-16 in that byte order
+    first, without the BOM. Return the text and the encoding that decoded it.
     """
+    for encoding, bom in UTF16_BOMS.items():
+        if data.startswith(bom):
+            try:
+                return data[len(bom) :].decode(encoding), encoding
+            except UnicodeDecodeError:
+                break
     utf8 = "utf-8-sig" if data.startswith(codecs.BOM_UTF8) else "utf-8"
     for encoding in (utf8, "cp1252"):
         try:
