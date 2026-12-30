@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 
+from openpyxl.cell.cell import Cell
 from openpyxl.worksheet.worksheet import Worksheet
 
 from classroom_grader import GraderError
@@ -62,10 +63,7 @@ def sheet_people(sheet: Worksheet, columns: tuple[int, int, int]) -> SheetPeople
     without_user: list[int] = []
     for row in range(2, sheet.max_row + 1):
         user, *name = (
-            ""
-            if cell.value is None or cell.data_type in ("f", "e")
-            else str(cell.value).strip()
-            for cell in (sheet.cell(row, c) for c in (user_column, last, first))
+            name_cell_text(sheet.cell(row, c)) for c in (user_column, last, first)
         )
         if not user:
             if any(name):
@@ -75,6 +73,13 @@ def sheet_people(sheet: Worksheet, columns: tuple[int, int, int]) -> SheetPeople
         if all(name) and user not in people:
             people[user] = Registered(*name)
     return SheetPeople(rows, people, without_user)
+
+
+def name_cell_text(cell: Cell) -> str:
+    """Return the text of a user or name cell; a formula or an error is none."""
+    if cell.value is None or cell.data_type in ("f", "e"):
+        return ""
+    return str(cell.value).strip()
 
 
 @dataclass(frozen=True)
