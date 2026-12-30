@@ -73,8 +73,9 @@ AaltoGIS/gradertools.
   column into a CSV file for Sisu's upload of assessments, with each
   student's number from the course's student list exported from Sisu; the
   students are found by name as in `grader quizzes`, and the grade 0 is
-  written only with `--with-failed`. CSV files in UTF-16, with a BOM, are
-  read too.
+  written only with `--with-failed`. Its report shows each student's
+  username, name and grade, and `--with-names` adds the names and usernames
+  to the file for checking it. CSV files in UTF-16, with a BOM, are read too.
 - One grading environment for Introduction to Spatial Data Analysis and
   Sustainability GIS, a guide for course assistants in the README, a guide
   for teachers on setting up a course, and a checklist for a trial run before

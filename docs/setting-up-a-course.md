@@ -688,19 +688,36 @@ grade 0 too. The file has every column of Sisu's upload, separated by
 semicolons; the comment and the transcript texts are left empty. Its name must
 end in `.csv`, and it must fit in Sisu's 2 MB.
 
-`grader sisu` lists:
+`grader sisu` lists the students of the spreadsheet that it leaves out, each
+with their username, name in the spreadsheet and grade:
 
+- the students without both a Lastname and a Firstname, who are not looked
+  for in the student list;
 - the students with the grade 0, when `--with-failed` is left out;
 - the students without a grade from 0 to 5, such as an empty cell;
-- the students without a student number: not found in the list, or found
-  under a name whose number is unclear;
-- the unclear students, with the names of the list that fit them;
-- the students of the list not found in the spreadsheet;
-- names that two students of the list share (two rows with different numbers,
-  or one row without a number), students of the list without a valid student
-  number, and student numbers that the list gives to several names.
+- the students whose name is not found in the student list: compare it with
+  the list's students not found in the spreadsheet, below;
+- the students found in the student list under a name whose student number is
+  unclear, for a reason listed last;
+- the unclear students, with the names of the list that fit them.
+
+From the student list, it lists the students not found in the spreadsheet;
+names that two students of the list share (two rows with different numbers,
+or one row without a number); students without a valid student number; and
+student numbers that the list gives to several names.
 
 None of these is in the file, so check the lists before uploading it.
+
+To check the file itself, add `--with-names`: each row then ends with the
+student's last and first names from the student list and their username in
+the spreadsheet, in the columns `lastName`, `firstNames` and `username`. The
+file then starts with a mark (a BOM) by which Excel reads its accented
+letters. Open it in Excel with Data > From Text/CSV, with semicolons between
+the cells and the `studentNumber` and `username` columns as text, so that the
+zeros at the start of student numbers and usernames stay. A name or username that begins as a formula
+does, with `=`, `+`, `-` or `@`, is refused, as a spreadsheet program would
+calculate it. For the file to upload, run the command again without
+`--with-names` rather than deleting the columns in Excel.
 
 ## A trial run
 

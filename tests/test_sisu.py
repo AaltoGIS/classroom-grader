@@ -1,3 +1,4 @@
+import codecs
 import csv
 import io
 
@@ -100,24 +101,25 @@ def test_sisu_csv_has_the_grades_of_the_students_found(sisu_course, capsys):
     assert cli.main(args) == 0
     assert capsys.readouterr().out == (
         "No full name in the spreadsheet, so not looked for in the student list:\n"
-        "  dave\n"
+        "  dave (no name): 0\n"
         "students.csv: grades for 3 of 15 students\n"
         "  Grade 0; not written without --with-failed:\n"
-        "    bob\n"
+        "    bob (Bob Bergmann): 0\n"
         "  No grade from 0 to 5 in the spreadsheet:\n"
-        "    ivan: 'x'\n"
-        "    jan: empty\n"
-        "    kai: 2.5\n"
-        "    olli: 6\n"
-        "  No student number from the student list:\n"
-        "    gina: 3\n"
-        "    hank: 3\n"
-        "    mia: 3\n"
-        "    petra: 3\n"
-        "    quinn: 4\n"
+        "    ivan (Ivan Iso): 'x'\n"
+        "    jan (Jan Jonsson): empty\n"
+        "    kai (Kai Koski): 2.5\n"
+        "    olli (Olli Ojala): 6\n"
+        "  Name not found in the student list:\n"
+        "    mia (Mia Mäki): 3\n"
+        "  In the student list, but its student number is unclear:\n"
+        "    gina (Gina Green): 3\n"
+        "    hank (Hank Holm): 3\n"
+        "    petra (Petra Pekkala): 3\n"
+        "    quinn (Quinn Quist): 4\n"
         "  Unclear; not written:\n"
-        "    erin: Erin Example\n"
-        "    erin2: Erin Example\n"
+        "    erin (Erin Example): 3; in the student list: Erin Example\n"
+        "    erin2 (Erin Example): 3; in the student list: Erin Example\n"
         "  In the student list, not found in the spreadsheet:\n"
         "    Liisa Lehtinen\n"
         "  Two students of the same name in the student list; not written:\n"
@@ -132,16 +134,19 @@ def test_sisu_csv_has_the_grades_of_the_students_found(sisu_course, capsys):
         f"{COLUMNS}100001;4;5;2027-01-15;;en;;;\r\n100003;5;5;2027-01-15;;en;;;\r\n"
         "100012;3;5;2027-01-15;;en;;;\r\n"
     )
-    # --with-failed writes the grade 0 too.
+    # --with-failed writes the grade 0 too, and --with-names the names.
     args = ["sisu", "grading.xlsx", "--students", "students.csv", "--with-failed"]
+    args += ["--with-names"]
     args += ["--credits", "5.0", "--language", "fi", "--date", "16.1.2027"]
     assert cli.main([*args, "--output", "all.csv"]) == 0
-    assert (sisu_course / "all.csv").read_text(encoding="utf-8").splitlines() == [
-        COLUMNS.strip(),
-        "100001;4;5;2027-01-16;;fi;;;",
-        "100002;0;5;2027-01-16;;fi;;;",
-        "100003;5;5;2027-01-16;;fi;;;",
-        "100012;3;5;2027-01-16;;fi;;;",
+    data = (sisu_course / "all.csv").read_bytes()
+    assert data.startswith(codecs.BOM_UTF8)  # for Excel to read the names right
+    assert data.decode("utf-8-sig").splitlines() == [
+        f"{COLUMNS.strip()};lastName;firstNames;username",
+        "100001;4;5;2027-01-16;;fi;;;;Anderson;Alice Maria;alice",
+        "100002;0;5;2027-01-16;;fi;;;;Bergmann;Bob;bob",
+        "100003;5;5;2027-01-16;;fi;;;;De Vries;Carol Ann;carol",
+        "100012;3;5;2027-01-16;;fi;;;;Nieminen;Nina;nina",
     ]
 
 
@@ -156,6 +161,7 @@ def test_sisu_csv_has_the_grades_of_the_students_found(sisu_course, capsys):
         ("username in two rows", "one username in several rows of Grading, rows 3, 18"),
         ("username 0 in two rows", "several rows of Grading, rows 18, 19"),
         ("name without username", "no username in rows 18, 19 of Grading, which"),
+        ("username like a formula", "grades.csv: the name or username 'nina,"),
         ("grades not calculated", "the formulas of Grading have no saved results"),
         ("list cut off", "students.csv cannot be read as CSV: unexpected end of data"),
         ("row cut short", "students.csv: row 16 has 3 cells and the first row 19"),
@@ -173,6 +179,7 @@ def test_sisu_is_refused(
     args += ["--output", "grades.xlsx" if change == "output not csv" else "grades.csv"]
     args += ["--credits", "0" if change == "credits 0" else "5"]
     args += ["--date", "2027-02-30" if change == "no such date" else "2027-01-15"]
+    args += ["--with-names"] if change == "username like a formula" else []
     if change in ("no grade column", "grades not calculated"):
         # Saved again as grader saves it: no formula keeps its result, while
         # the grades typed in keep their values.
@@ -204,6 +211,9 @@ def test_sisu_is_refused(
         elif change == "username 0 in two rows":
             workbook.active.append((0, "Zeta", "Zoe", 0, 1))  # a number, as Excel
             workbook.active.append(("0", None, None, 0, 1))  # may keep it
+        elif change == "username like a formula":
+            # A control character and a full-width = after a comma.
+            workbook.active["A14"] = "nina,\x81＝1"
         else:
             workbook.active.append((None, "Zeta", "Zoe", 0, 1))
             workbook.active.append(("#N/A", "Ylva", None, 0, 1))
